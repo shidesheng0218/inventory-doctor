@@ -65,6 +65,12 @@ export function parseGenericCsv(
     const sku = blankToNull(row[skuHeader]);
     if (sku === null) continue;
     const { quantity, quantityRaw, isBlank } = parseQuantityCell(parsed, row, quantityHeader, source, rowIndex);
+    const location = locationHeader ? blankToNull(row[locationHeader]) : null;
+    // Amazon's Active Listings report leaves "quantity" empty for FBA rows
+    // (fulfillment-channel AMAZON_*) because Amazon holds that stock. The cell is
+    // not a forgotten value, so it must not trigger blank-vs-zero. The quantity
+    // itself stays null (unknown), never zero.
+    const amazonFulfilled = isBlank && location !== null && /^amazon/i.test(location);
 
     const meta: Record<string, string> = {};
     for (const header of parsed.headers) {
@@ -88,13 +94,13 @@ export function parseGenericCsv(
       sku,
       barcode: barcodeHeader ? blankToNull(row[barcodeHeader]) : null,
       title: titleHeader ? blankToNull(row[titleHeader]) : null,
-      location: locationHeader ? blankToNull(row[locationHeader]) : null,
+      location,
       quantity,
       quantityBasis: fields.get(quantityHeader) === 'available' ? 'available'
         : (fields.get(quantityHeader) === 'onHandCurrent' || fields.get(quantityHeader) === 'onHandNew') ? 'on_hand'
         : 'unknown',
       quantityRaw,
-      cellIsBlank: isBlank,
+      cellIsBlank: isBlank && !amazonFulfilled,
       tracked,
       meta,
     });

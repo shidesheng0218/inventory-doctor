@@ -76,6 +76,52 @@ describe('nightly-zero (time-series rule)', () => {
     expect(nightlyZero(records)).toHaveLength(0);
   });
 
+  describe('per-location detection', () => {
+    function locSnap(sku: string, location: string, quantity: number | null, at: string) {
+      return rec({ source: `s@${at}`, sku, location, quantity, meta: { snapshotAt: at } });
+    }
+
+    it('flags the wiped location even when another location keeps the aggregate healthy', () => {
+      const records = [
+        locSnap('W-1', 'WH-A', 10, T1), locSnap('W-1', 'WH-B', 10, T1),
+        locSnap('W-1', 'WH-A', 10, T2), locSnap('W-1', 'WH-B', 10, T2),
+        locSnap('W-1', 'WH-A', 0, T3), locSnap('W-1', 'WH-B', 10, T3),
+      ];
+      const findings = nightlyZero(records);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]).toMatchObject({ severity: 'critical', sku: 'W-1' });
+      expect(findings[0]?.detail['location']).toBe('WH-A');
+      expect(findings[0]?.message).toContain('at location "WH-A"');
+    });
+
+    it('does not sum locations: a SKU stable at every location stays silent', () => {
+      const records = ['T1', 'T2', 'T3'].flatMap((_, i) => {
+        const at = [T1, T2, T3][i] as string;
+        return [locSnap('W-2', 'WH-A', 5, at), locSnap('W-2', 'WH-B', 5, at)];
+      });
+      expect(nightlyZero(records)).toHaveLength(0);
+    });
+
+    it('reports a location that disappears from the latest snapshot', () => {
+      const records = [
+        locSnap('W-3', 'WH-A', 4, T1), locSnap('W-3', 'WH-B', 4, T1),
+        locSnap('W-3', 'WH-A', 4, T2), locSnap('W-3', 'WH-B', 4, T2),
+        locSnap('W-3', 'WH-B', 4, T3),
+      ];
+      const findings = nightlyZero(records);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.severity).toBe('warning');
+      expect(findings[0]?.detail['location']).toBe('WH-A');
+    });
+
+    it('keeps location-less records on the original aggregate behavior', () => {
+      const findings = nightlyZero([snap('W-4', 12, T1), snap('W-4', 12, T2), snap('W-4', 0, T3)]);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.detail['location']).toBeUndefined();
+      expect(findings[0]?.message).not.toContain('at location');
+    });
+  });
+
   it('is a no-op on ordinary two-source diffs (no snapshot tags)', () => {
     const report = diagnose([rec({ source: 'a', sku: 'X', quantity: 5 }), rec({ source: 'b', sku: 'X', quantity: 0 })]);
     expect(report.findings.filter((f) => f.rule === 'nightly-zero')).toHaveLength(0);

@@ -16,7 +16,7 @@ export { parseSourceArg };
 // A source argument is a CSV file path, "store:<name>" (resolved through the
 // config file + env-referenced credentials), or "snapshot:<name>[@<id>]".
 // Parsing lives in run.ts so the CLI and MCP share one definition.
-const SOURCE_DESC = 'CSV file path, "store:<name>" for a configured Shopify store, "woo:<name>" for a configured WooCommerce store, or "snapshot:<name>[@<id>]" for a saved snapshot';
+const SOURCE_DESC = 'CSV file path, "store:<name>" for a configured Shopify store, "woo:<name>" for a configured WooCommerce store, "bc:<name>" for a configured BigCommerce store, "ebay:<name>" for a configured eBay account, or "snapshot:<name>[@<id>]" for a saved snapshot';
 const DEFAULT_PAGE_SIZE = 100;
 const MAX_PAGE_SIZE = 1000;
 const PAGE_DESC = 'Non-negative zero-based offset into the result page.';
@@ -46,7 +46,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'diff_inventory',
-    'Compare two CSV, Shopify, WooCommerce or snapshot sources. Return observed differences and conditional risks, not confirmed incidents; findings include evidence, risk, assumptions and verification. Findings are capped (maxFindings) to keep the payload small; use explain_sku for per-SKU follow-ups.',
+    'Compare two CSV, Shopify, WooCommerce, BigCommerce, eBay or snapshot sources. Return observed differences and conditional risks, not confirmed incidents; findings include evidence, risk, assumptions and verification. Findings are capped (maxFindings) to keep the payload small; use explain_sku for per-SKU follow-ups.',
     {
       sourceA: z.string().describe(SOURCE_DESC),
       sourceB: z.string().describe(SOURCE_DESC),

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bundleAvailability } from '../../src/core/rules/bundle-availability.js';
+import { bundleAvailability, findBundleCycles } from '../../src/core/rules/bundle-availability.js';
 import { runDiff } from '../../src/run.js';
 import type { BundleDef, DiagnoseOptions } from '../../src/core/types.js';
 import { rec } from '../helpers.js';
@@ -109,6 +109,77 @@ describe('bundle-availability', () => {
     const findings = bundleAvailability(records, { ...OPTS, bundles: [KIT] });
     // computedMax = min(6, 3) = 3 = listed → no findings.
     expect(findings).toEqual([]);
+  });
+});
+
+describe('bundle-availability nesting and cycles', () => {
+  // OUTER = 1x INNER + 1x EXTRA; INNER = 2x PART.
+  const INNER: BundleDef = { sku: 'INNER', components: [{ sku: 'PART', quantity: 2 }] };
+  const OUTER: BundleDef = {
+    sku: 'OUTER',
+    components: [
+      { sku: 'INNER', quantity: 1 },
+      { sku: 'EXTRA', quantity: 1 },
+    ],
+  };
+
+  it('uses the nested bundle listed quantity when the source lists it', () => {
+    const records = [
+      rec({ source: 'a', sku: 'PART', quantity: 100 }),
+      rec({ source: 'a', sku: 'INNER', quantity: 0 }),
+      rec({ source: 'a', sku: 'EXTRA', quantity: 10 }),
+      rec({ source: 'a', sku: 'OUTER', quantity: 3 }),
+    ];
+    const findings = bundleAvailability(records, { ...OPTS, bundles: [INNER, OUTER] });
+    // OUTER capacity = min(INNER listed 0, EXTRA 10) = 0, but OUTER listed 3 -> critical.
+    const outer = findings.filter((f) => f.sku === 'OUTER');
+    expect(outer).toHaveLength(1);
+    expect(outer[0]?.severity).toBe('critical');
+  });
+
+  it('derives the nested bundle capacity from its components when it is not listed', () => {
+    const records = [
+      rec({ source: 'a', sku: 'PART', quantity: 7 }),
+      rec({ source: 'a', sku: 'EXTRA', quantity: 10 }),
+      rec({ source: 'a', sku: 'OUTER', quantity: 3 }),
+    ];
+    const findings = bundleAvailability(records, { ...OPTS, bundles: [INNER, OUTER] });
+    // INNER capacity = floor(7/2) = 3; OUTER capacity = min(3, 10) = 3 = listed -> no findings.
+    expect(findings).toEqual([]);
+  });
+
+  it('reports a missing component when a nested bundle cannot be resolved', () => {
+    const records = [
+      rec({ source: 'a', sku: 'EXTRA', quantity: 10 }),
+      rec({ source: 'a', sku: 'OUTER', quantity: 3 }),
+    ];
+    const findings = bundleAvailability(records, { ...OPTS, bundles: [INNER, OUTER] });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.detail['missing']).toEqual(['INNER']);
+  });
+
+  it('detects cycles, reports each once, and does not recurse forever', () => {
+    const A: BundleDef = { sku: 'A', components: [{ sku: 'B', quantity: 1 }] };
+    const B: BundleDef = { sku: 'B', components: [{ sku: 'A', quantity: 1 }] };
+    expect(findBundleCycles([A, B])).toEqual([['A', 'B']]);
+    expect(findBundleCycles([{ sku: 'S', components: [{ sku: 's', quantity: 1 }] }])).toEqual([['S']]);
+    expect(findBundleCycles([INNER, OUTER])).toEqual([]);
+
+    const records = [rec({ source: 'a', sku: 'A', quantity: 1 }), rec({ source: 'a', sku: 'B', quantity: 1 })];
+    const findings = bundleAvailability(records, { ...OPTS, bundles: [A, B] });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.detail['cycle']).toEqual(['A', 'B']);
+    expect(findings[0]?.severity).toBe('warning');
+  });
+
+  it('a bundle that depends on a cyclic bundle terminates', () => {
+    const A: BundleDef = { sku: 'A', components: [{ sku: 'B', quantity: 1 }] };
+    const B: BundleDef = { sku: 'B', components: [{ sku: 'A', quantity: 1 }] };
+    const D: BundleDef = { sku: 'D', components: [{ sku: 'A', quantity: 1 }] };
+    const records = [rec({ source: 'a', sku: 'D', quantity: 2 })];
+    const findings = bundleAvailability(records, { ...OPTS, bundles: [A, B, D] });
+    expect(findings.some((f) => f.detail['cycle'] !== undefined)).toBe(true);
+    expect(findings.some((f) => f.sku === 'D' && f.detail['missing'] !== undefined)).toBe(true);
   });
 });
 

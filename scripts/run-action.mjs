@@ -9,7 +9,7 @@ try {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(env.INPUT_VERSION ?? '')) throw new Error('version must be an exact npm version');
   function source(value) {
     if (!value || value.includes('\0') || value.startsWith('-')) throw new Error('Invalid source');
-    if (value.startsWith('store:') || value.startsWith('woo:')) return value;
+    if (['store:', 'woo:', 'bc:', 'ebay:'].some((prefix) => value.startsWith(prefix))) return value;
     if (value.startsWith('snapshot:')) {
       const ref = value.slice(9).trim();
       // Snapshot refs are either names (possibly @id), or literal .jsonl paths.

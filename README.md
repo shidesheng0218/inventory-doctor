@@ -37,6 +37,11 @@ npx tsx src/cli.ts diff fixtures/shopify-store-a.csv fixtures/shopify-store-b.cs
 inventory-doctor diff a.csv b.csv
 ```
 
+Prefer a guided setup? `inventory-doctor init` asks which stores you use and writes
+`inventory-doctor.json` for you. It never asks for a secret: you name an environment
+variable for each credential and the file stores `"env:VAR_NAME"`. It refuses to
+overwrite an existing file unless you pass `--force`.
+
 ## Zero-credential demo
 
 ```bash
@@ -124,6 +129,19 @@ inventory-doctor diff now.csv --baseline shopify-store-a          # latest snaps
 inventory-doctor diff now.csv --baseline shopify-store-a@2026-09-01  # a specific one
 ```
 
+`nightly-zero` tracks each (SKU, location) separately, so a wiped warehouse is not hidden by
+a healthy one. A stock transfer between locations looks like a zero at the source location,
+so the finding's verification steps tell you to check transfers first. Records without a
+location (product CSVs, WooCommerce) are tracked per SKU as before.
+
+Add `--format html` to get a self-contained page with a quantity-over-time chart for every
+flagged SKU (a gap in the line means "no numeric quantity", never zero). The exit code and
+webhook behavior are the same as the terminal format:
+
+```bash
+inventory-doctor snapshot check shopify-store-a --format html > check.html
+```
+
 Alert when the check catches something critical — the check POSTs a JSON summary
 and still exits 1, whether or not the alert went through:
 
@@ -135,6 +153,12 @@ inventory-doctor snapshot check shopify-store-a --webhook https://hooks.slack.co
 { "name": "shopify-store-a", "critical": 1, "warning": 0,
   "findings": [{ "severity": "critical", "message": "\"SKU-1\" was stocked across 2 snapshots … but reads 0 in the latest" }] }
 ```
+
+The payload shape is picked from the URL: `hooks.slack.com` gets a Slack message,
+`discord.com/api/webhooks/...` gets a Discord embed, anything else gets the JSON above.
+Override with `--webhook-format slack|discord|generic` or `notify.webhookFormat` in the
+config. Finding text comes from your files, so Slack control characters are escaped and
+Discord mentions are disabled. At most 10 findings are listed per message.
 
 Only critical findings alert — a warning-only history stays silent, so the
 endpoint doesn't fatigue you into ignoring it. A failed send (network error,
@@ -218,7 +242,7 @@ collect the report. See `.github/workflows/example-inventory-check.yml` for a
 self-contained run (it diffs this repo's fixtures nightly, with
 `fail-on-critical: false` since the fixtures intentionally contain criticals).
 
-## The nine diagnostic rules (observations and conditional risks)
+## The eleven diagnostic rules (observations and conditional risks)
 
 | Rule | What it catches | Severity |
 | --- | --- | --- |
@@ -229,8 +253,10 @@ self-contained run (it diffs this repo's fixtures nightly, with
 | `barcode-crosscheck` | Same barcode, different SKUs across sources — possible mapping conflict requiring verification | critical |
 | `quantity-drift` | Overall sync health: % exact / minor drift / severe drift / unmatched → health score 0–100 | info |
 | `untracked` | Inventory tracking disabled in one source while another manages stock | info |
-| `nightly-zero` | Time-series across saved snapshots: a SKU with a stable positive history suddenly reading 0 ("silently zeroed overnight"), vanishing, or dropping suspiciously fast | warning → critical |
-| `bundle-availability` | A bundle (kit) listed sellable while its components can no longer support even one assembly; listed bundle qty drifting from what component stock supports; component missing from a source | warning → critical |
+| `nightly-zero` | Time-series across saved snapshots, per (SKU, location): a SKU with a stable positive history suddenly reading 0 ("silently zeroed overnight"), vanishing, or dropping suspiciously fast | warning → critical |
+| `bundle-availability` | A bundle (kit) listed sellable while its components can no longer support even one assembly; listed bundle qty drifting from what component stock supports; component missing from a source. Nested bundles are resolved; circular definitions are rejected in the config and reported as a warning by the library | warning → critical |
+| `quantity-basis-mismatch` | Matched SKUs whose quantity bases differ or remain unknown (available / on hand / platform inventory) — differences or agreement may reflect quantity semantics rather than sync health | info → warning |
+| `location-orphan` | When both sources have a location dimension, a location for the same SKU exists in one source but is absent from the other — possible rename, remapping, deactivation or export filter | warning |
 
 **Blank vs "0" is a first-class distinction.** CSV parsers love turning empty cells into 0; this tool keeps `quantity: null` strictly separate from `quantity: 0` all the way through.
 
@@ -238,7 +264,8 @@ self-contained run (it diffs this repo's fixtures nightly, with
 
 - **Shopify product CSV** — both header generations are recognized (`Variant SKU` *and* the current `SKU`, `Variant Inventory Qty` *and* `Inventory quantity`, etc.)
 - **Shopify inventory CSV** — both layouts: the long "All states" table (one row per variant × location) and the wide "Available" table (location names as column headers, inferred automatically)
-- **Anything else** — alias-based column probing (Amazon-style `seller-sku`/`quantity` TSVs work out of the box), plus explicit mapping when guessing fails:
+- **Amazon reports** — Active Listings (`seller-sku`, `quantity`, `asin1`, `item-name`) and the FBA inventory report (`sku`, `asin`, `product-name`, `afn-fulfillable-quantity`). Active Listings leaves `quantity` empty on FBA rows (`fulfillment-channel` starting with `AMAZON`) because Amazon holds that stock; those cells stay unknown (null) and do not trigger `blank-vs-zero`. The FBA report's `mfn-fulfillable-quantity` is not mapped, since two columns for one field would be picked silently. The header sets come from Amazon's documented report layouts and have not been checked against live seller exports.
+- **Anything else** — alias-based column probing, plus explicit mapping when guessing fails:
 
 ```bash
 inventory-doctor diff shopify.csv erp.csv --map sku="Item Code" --map quantity="Stock Count"
@@ -337,6 +364,45 @@ inventory-doctor diff woo-shop-export.csv --woo woo-shop
 
 Notes: HTTPS is enforced (Basic Auth over plain HTTP would leak credentials). `manage_stock: false` maps to "tracking off" (the `untracked` rule fires as usual), and `backorders: yes/notify` maps to "continue selling when out of stock". WooCommerce core has no multi-location inventory, so Woo sources have no location dimension.
 
+## BigCommerce (REST API, experimental)
+
+```jsonc
+{
+  "bigcommerce": [
+    { "name": "bc-shop", "storeHash": "abc123", "accessToken": "env:BC_TOKEN" }
+  ]
+}
+```
+
+Then `bc:<name>` / `--bc <name>` work wherever a source is accepted. The adapter reads
+`/v3/catalog/products?include=variants` with an API-account token (read-only "Products"
+scope is enough). Tracking mode is respected: `product` gives one record per product,
+`variant` one per variant, `none` gives an untracked record with unknown quantity. It reads
+the catalog's `inventory_level`, so it is single-location. Rate limits (HTTP 429) wait for
+`X-Rate-Limit-Time-Reset-Ms`.
+
+## eBay (Sell Inventory API, experimental)
+
+```jsonc
+{
+  "ebay": [
+    { "name": "my-ebay", "clientId": "env:EBAY_CID", "clientSecret": "env:EBAY_SECRET",
+      "refreshToken": "env:EBAY_REFRESH", "sandbox": false }
+  ]
+}
+```
+
+Then `ebay:<name>` / `--ebay <name>`. You supply a refresh token you obtained through eBay's
+OAuth consent flow; the tool exchanges it for short-lived access tokens (scope
+`sell.inventory.readonly` only) and never writes to eBay. Quantity is
+`shipToLocationAvailability.quantity`, or the sum of pickup quantities for pickup-only
+items. Per-location pickup quantities are not split out, so eBay sources have no location
+dimension.
+
+Both adapters are covered by unit tests against hand-written API responses. They have not
+been run against a live BigCommerce store or eBay account, so treat the first real run as
+a verification step.
+
 ## MCP server (use it from Claude Code and other agents)
 
 Add to your `.mcp.json`:
@@ -369,7 +435,7 @@ snapshots. Both source arrays must be nonempty. Findings returned by
 `evidence`, `risk`, `assumptions`, and `verification` fields; read those before
 recommending action.
 
-Every source argument accepts a **CSV file path**, **`woo:<name>`** (configured WooCommerce), **`store:<name>`** (a store from `inventory-doctor.json`, credentials resolved from env vars), or **`snapshot:<name>[@<id>]`** (a saved snapshot) — so an agent can diff two live stores, or a store against a CSV, in one call. `configPath` is only needed when the config file is not in a default location.
+Every source argument accepts a **CSV file path**, **`woo:<name>`** (configured WooCommerce), **`store:<name>`** (a store from `inventory-doctor.json`, credentials resolved from env vars), or **`bc:<name>`** (configured BigCommerce), **`ebay:<name>`** (configured eBay), or **`snapshot:<name>[@<id>]`** (a saved snapshot) — so an agent can diff two live stores, or a store against a CSV, in one call. `configPath` is only needed when the config file is not in a default location.
 
 stdout is reserved for JSON-RPC; all logging goes to stderr.
 

@@ -25,10 +25,16 @@ export type CanonicalField =
 const ALIASES: Record<CanonicalField, string[]> = {
   // old import header first, current export header second
   handle: ['Handle', 'URL handle'],
-  title: ['Title'],
+  // Amazon: "item-name" is the Active Listings report, "product-name" the FBA
+  // Manage Inventory report.
+  title: ['Title', 'item-name', 'product-name'],
   sku: ['Variant SKU', 'SKU', 'seller-sku', 'sku', 'Seller SKU'],
-  barcode: ['Variant Barcode', 'Barcode', 'barcode', 'gtin', 'upc', 'ean', 'asin1'],
-  quantity: ['Variant Inventory Qty', 'Inventory quantity', 'quantity', 'qty', 'stock', 'Quantity'],
+  // "asin" is the FBA inventory report; "asin1" the Active Listings report.
+  barcode: ['Variant Barcode', 'Barcode', 'barcode', 'gtin', 'upc', 'ean', 'asin1', 'asin'],
+  // "afn-fulfillable-quantity" is the sellable FBA stock in the FBA inventory
+  // report. Its sibling "mfn-fulfillable-quantity" is deliberately NOT aliased:
+  // two columns resolving to one field would silently pick the first.
+  quantity: ['Variant Inventory Qty', 'Inventory quantity', 'quantity', 'qty', 'stock', 'Quantity', 'afn-fulfillable-quantity'],
   tracked: ['Inventory tracker', 'Variant Inventory Tracker', 'tracked'],
   inventoryPolicy: ['Variant Inventory Policy', 'Inventory policy', 'Continue selling when out of stock'],
   location: ['Location', 'location', 'fulfillment-channel'],

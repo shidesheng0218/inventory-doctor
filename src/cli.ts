@@ -1,19 +1,22 @@
 import { Command } from 'commander';
 import { writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { runDiff, runSnapshotCheck, loadSource, parseSourceArg, type LoadOptions, type SourceInput } from './run.js';
+import { runDiff, runSnapshotCheckDetailed, loadSource, parseSourceArg, type LoadOptions, type SourceInput } from './run.js';
 import { saveSnapshot, listSnapshotStubs, pruneSnapshots, planPruneSnapshots } from './snapshots.js';
 import { skuHistory } from './history.js';
-import { sendWebhook } from './notify.js';
+import { sendWebhook, WEBHOOK_FORMATS, type WebhookFormatSetting } from './notify.js';
 import { loadConfigIfExists } from './config.js';
 import type { ColumnMapping } from './adapters/csv/generic.js';
 import { renderTerminal } from './report/terminal.js';
 import { renderJson } from './report/json.js';
 import { renderMarkdown } from './report/markdown.js';
 import { renderHtml } from './report/html.js';
+import { renderSnapshotHtml } from './report/snapshot-html.js';
 import { buildFixExport } from './report/fix-export.js';
+import { runInit } from './init.js';
 import { VERSION } from './version.js';
 
 // stdout discipline: all CLI output goes through process.stdout.write, so the
@@ -84,6 +87,8 @@ program
   .argument('[fileB]', 'second CSV file')
   .option('--store <name>', 'configured Shopify store (use twice for store-vs-store)', collect, [])
   .option('--woo <name>', 'configured WooCommerce store (mix with --store/--csv)', collect, [])
+  .option('--bc <name>', 'configured BigCommerce store (mix with --store/--csv)', collect, [])
+  .option('--ebay <name>', 'configured eBay account (mix with --store/--csv)', collect, [])
   .option('--csv <path>', 'CSV file (mix with --store)', collect, [])
   .option('--config <path>', 'path to inventory-doctor.json')
   .option('--format <format>', 'output format: terminal | json | markdown | html', 'terminal')
@@ -111,6 +116,12 @@ program
       for (const name of opts.woo as string[]) {
         inputs.push({ kind: 'woo', name });
       }
+      for (const name of opts.bc as string[]) {
+        inputs.push({ kind: 'bigcommerce', name });
+      }
+      for (const name of opts.ebay as string[]) {
+        inputs.push({ kind: 'ebay', name });
+      }
       if (opts.baseline !== undefined) {
         inputs.push({ kind: 'snapshot', ref: opts.baseline as string });
       }
@@ -120,6 +131,8 @@ program
         process.stderr.write('  inventory-doctor diff --store store-a --store store-b\n');
         process.stderr.write('  inventory-doctor diff --store store-a --csv b.csv\n');
         process.stderr.write('  inventory-doctor diff --store store-a --woo woo-shop  # Shopify vs WooCommerce\n');
+        process.stderr.write('  inventory-doctor diff --store store-a --bc bc-shop    # Shopify vs BigCommerce\n');
+        process.stderr.write('  inventory-doctor diff --store store-a --ebay my-ebay  # Shopify vs eBay\n');
         process.stderr.write('  inventory-doctor diff a.csv --baseline store-a        # now vs saved snapshot\n');
         process.exitCode = 2;
         return;
@@ -178,7 +191,7 @@ const snapshot = program.command('snapshot').description('Save and inspect local
 
 snapshot
   .command('save')
-  .description('Save a snapshot of a source (CSV path or store:<name>) for later --baseline / check use.')
+  .description('Save a snapshot of a source (CSV path, store:<name>, woo:<name>, bc:<name> or ebay:<name>) for later --baseline / check use.')
   .argument('<source>', 'CSV file path or store:<name>')
   .option('--name <name>', 'snapshot group name (default: file basename or store name)')
   .option('--config <path>', 'path to inventory-doctor.json')
@@ -250,32 +263,46 @@ snapshot
   .description('Time-series check across snapshots of a source: catch SKUs silently zeroed between snapshots (needs ≥3 snapshots).')
   .argument('<name>', 'snapshot group name')
   .option('--window <n>', 'only load the newest N snapshots (keeps memory flat as history grows)')
+  .option('--format <format>', 'output format: terminal | html (html adds a quantity chart per flagged SKU)', 'terminal')
   .option('--webhook <url>', 'POST a JSON alert here when critical findings exist (overrides notify.webhookUrl in config)')
+  .option('--webhook-format <format>', `alert payload shape: ${WEBHOOK_FORMATS.join(' | ')} (default auto: detected from the URL host)`)
   .option('--config <path>', 'path to inventory-doctor.json (for notify.webhookUrl)')
-  .action(async (name: string, opts: { window?: string; webhook?: string; config?: string }) => {
+  .action(async (name: string, opts: { window?: string; format: string; webhook?: string; webhookFormat?: string; config?: string }) => {
     try {
+      // Validated here rather than in an option parser: a throw inside commander's
+      // parser skips this try/catch and exits 1, which this CLI reserves for
+      // "critical findings exist".
+      if (!['terminal', 'html'].includes(opts.format)) throw new Error('--format must be terminal or html');
+      if (opts.webhookFormat !== undefined && !(WEBHOOK_FORMATS as readonly string[]).includes(opts.webhookFormat)) {
+        throw new Error(`--webhook-format must be one of ${WEBHOOK_FORMATS.join(', ')}`);
+      }
+      const webhookFormat = opts.webhookFormat as WebhookFormatSetting | undefined;
       // exactOptionalPropertyTypes: simply omit the option when no window was asked for.
       const checkOptions = opts.window === undefined ? {} : { maxSnapshots: integerOption(opts.window, '--window') };
-      const result = await runSnapshotCheck(name, checkOptions);
+      const { result, loaded } = await runSnapshotCheckDetailed(name, checkOptions);
       for (const warning of result.warnings) process.stderr.write(`warning: ${warning}\n`);
-      const scope = result.windowed
-        ? `${result.snapshots.length} of ${result.totalSnapshots} snapshots (windowed)`
-        : `${result.snapshots.length} snapshots`;
-      process.stdout.write(`snapshot history for "${name}": ${scope}\n`);
-      for (const s of result.snapshots) {
-        process.stdout.write(`  ${s.id}  ${s.recordCount} records\n`);
-      }
-      process.stdout.write('\n');
-      if (result.snapshots.length < 3) {
-        process.stdout.write('Need at least 3 snapshots for time-series detection — keep saving on a schedule (cron/CI).\n');
-        return;
-      }
-      if (result.findings.length === 0) {
-        process.stdout.write('No time-series findings. Snapshot history looks stable.\n');
-        return;
-      }
-      for (const f of result.findings) {
-        process.stdout.write(`[${f.severity.toUpperCase()}] ${f.message}\n           fix: ${f.suggestion}\n`);
+      if (opts.format === 'html') {
+        process.stdout.write(renderSnapshotHtml(result, loaded));
+      } else {
+        const scope = result.windowed
+          ? `${result.snapshots.length} of ${result.totalSnapshots} snapshots (windowed)`
+          : `${result.snapshots.length} snapshots`;
+        process.stdout.write(`snapshot history for "${name}": ${scope}\n`);
+        for (const s of result.snapshots) {
+          process.stdout.write(`  ${s.id}  ${s.recordCount} records\n`);
+        }
+        process.stdout.write('\n');
+        if (result.snapshots.length < 3) {
+          process.stdout.write('Need at least 3 snapshots for time-series detection — keep saving on a schedule (cron/CI).\n');
+          return;
+        }
+        if (result.findings.length === 0) {
+          process.stdout.write('No time-series findings. Snapshot history looks stable.\n');
+          return;
+        }
+        for (const f of result.findings) {
+          process.stdout.write(`[${f.severity.toUpperCase()}] ${f.message}\n           fix: ${f.suggestion}\n`);
+        }
       }
       const criticalFindings = result.findings.filter((f) => f.severity === 'critical');
       if (criticalFindings.length > 0) {
@@ -284,14 +311,19 @@ snapshot
         // config failure must never override the critical exit code above.
         // Only criticals alert — warning-only runs stay silent (alert fatigue).
         try {
-          const webhookUrl = opts.webhook ?? (await loadConfigIfExists(opts.config))?.notify?.webhookUrl;
+          // Only touch the config file when a value is still missing, so an
+          // explicit --webhook + --webhook-format never depends on it.
+          const notify = opts.webhook === undefined || webhookFormat === undefined
+            ? (await loadConfigIfExists(opts.config))?.notify
+            : undefined;
+          const webhookUrl = opts.webhook ?? notify?.webhookUrl;
           if (webhookUrl !== undefined) {
             await sendWebhook(webhookUrl, {
               name,
               critical: criticalFindings.length,
               warning: result.findings.length - criticalFindings.length,
               findings: result.findings.map((f) => ({ severity: f.severity, message: f.message })),
-            });
+            }, { format: webhookFormat ?? notify?.webhookFormat ?? 'auto' });
             process.stderr.write(`webhook alert sent (${criticalFindings.length} critical findings)\n`);
           }
         } catch (err) {
@@ -328,6 +360,35 @@ snapshot
     } catch (err) {
       process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
       process.exitCode = 2;
+    }
+  });
+
+program
+  .command('init')
+  .description('Interactively create inventory-doctor.json. Secrets are referenced as env:VAR_NAME, never written to the file.')
+  .option('--path <file>', 'where to write the config', 'inventory-doctor.json')
+  .option('--force', 'overwrite an existing file')
+  .action(async (opts: { path: string; force?: boolean }) => {
+    // Prompts go to stderr so stdout stays clean. Lines are read through the
+    // async iterator so piped input (scripts, tests) is not dropped between questions.
+    const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: process.stdin.isTTY === true });
+    const lines = rl[Symbol.asyncIterator]();
+    try {
+      await runInit({
+        path: opts.path,
+        ...(opts.force === true ? { force: true } : {}),
+        ask: async (question) => {
+          process.stderr.write(question);
+          const next = await lines.next();
+          return next.done === true ? null : next.value;
+        },
+        log: (line) => process.stderr.write(`${line}\n`),
+      });
+    } catch (err) {
+      process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 2;
+    } finally {
+      rl.close();
     }
   });
 

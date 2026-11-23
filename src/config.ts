@@ -4,6 +4,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { RULES } from './core/diagnose.js';
 import { normalizeSku } from './core/normalize.js';
+import { findBundleCycles } from './core/rules/bundle-availability.js';
+import { WEBHOOK_FORMATS, type WebhookFormatSetting } from './notify.js';
 import { validateDiagnoseOptions, type BundleDef, type DiagnoseOptions, type Severity } from './core/types.js';
 
 // Store config. Credentials may be written inline or referenced as
@@ -28,6 +30,22 @@ export interface WooStoreConfig {
   consumerSecret: string;
 }
 
+// BigCommerce store (V3 Catalog API, API account access token).
+export interface BigCommerceStoreConfig {
+  name: string;
+  storeHash: string; // the "abc123" in https://api.bigcommerce.com/stores/abc123/v3
+  accessToken: string;
+}
+
+// eBay seller account (Sell Inventory API, OAuth2 refresh-token grant).
+export interface EbayStoreConfig {
+  name: string;
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+  sandbox?: boolean;
+}
+
 // Rule-level knobs. CLI flags (--drift-abs / --drift-pct) win over these.
 export interface RulesConfig {
   disable?: string[]; // rule ids to turn off
@@ -42,11 +60,14 @@ export interface RulesConfig {
 // Notification targets. The CLI flag wins when both are set.
 export interface NotifyConfig {
   webhookUrl?: string; // POST target for snapshot-check critical alerts
+  webhookFormat?: WebhookFormatSetting; // default "auto": Slack/Discord detected by hostname
 }
 
 export interface AppConfig {
   stores: StoreConfig[];
   woocommerce?: WooStoreConfig[];
+  bigcommerce?: BigCommerceStoreConfig[];
+  ebay?: EbayStoreConfig[];
   rules?: RulesConfig;
   bundles?: BundleDef[]; // bundle kit definitions for the bundle-availability rule
   notify?: NotifyConfig;
@@ -67,6 +88,13 @@ export async function loadConfig(explicitPath?: string): Promise<AppConfig> {
   }
   const raw = await readFile(path, 'utf8');
   const parsed = JSON.parse(raw) as AppConfig;
+  validateAppConfig(parsed, path);
+  return parsed;
+}
+
+// Throws a descriptive error when a parsed config is unusable. Exported so
+// `init` can validate a generated config before writing it to disk.
+export function validateAppConfig(parsed: AppConfig, path: string): void {
   if (!Array.isArray(parsed.stores)) {
     throw new Error(`Invalid config at ${path}: missing "stores" array.`);
   }
@@ -80,8 +108,30 @@ export async function loadConfig(explicitPath?: string): Promise<AppConfig> {
       );
     }
   }
+  for (const bc of parsed.bigcommerce ?? []) {
+    if (!bc.name || !bc.storeHash || !bc.accessToken) {
+      throw new Error(
+        `Invalid BigCommerce entry in ${path}: each entry needs "name", "storeHash", and "accessToken".`,
+      );
+    }
+  }
+  for (const ebay of parsed.ebay ?? []) {
+    if (!ebay.name || !ebay.clientId || !ebay.clientSecret || !ebay.refreshToken) {
+      throw new Error(
+        `Invalid eBay entry in ${path}: each entry needs "name", "clientId", "clientSecret", and "refreshToken".`,
+      );
+    }
+    if (ebay.sandbox !== undefined && typeof ebay.sandbox !== 'boolean') {
+      throw new Error(`Invalid eBay entry "${ebay.name}" in ${path}: "sandbox" must be a boolean.`);
+    }
+  }
   const sourceNames = new Set<string>();
-  for (const store of [...parsed.stores, ...(parsed.woocommerce ?? [])]) {
+  for (const store of [
+    ...parsed.stores,
+    ...(parsed.woocommerce ?? []),
+    ...(parsed.bigcommerce ?? []),
+    ...(parsed.ebay ?? []),
+  ]) {
     if (sourceNames.has(store.name)) {
       throw new Error(`Invalid config at ${path}: Duplicate source name ${JSON.stringify(store.name)}.`);
     }
@@ -98,8 +148,11 @@ export async function loadConfig(explicitPath?: string): Promise<AppConfig> {
     if (webhookUrl !== undefined && typeof webhookUrl !== 'string') {
       throw new Error(`Invalid config at ${path}: notify.webhookUrl must be a string.`);
     }
+    const webhookFormat = parsed.notify.webhookFormat;
+    if (webhookFormat !== undefined && !WEBHOOK_FORMATS.includes(webhookFormat)) {
+      throw new Error(`Invalid config at ${path}: notify.webhookFormat must be one of ${WEBHOOK_FORMATS.join(', ')}.`);
+    }
   }
-  return parsed;
 }
 
 // Like loadConfig, but CSV-only runs may legitimately have no config file:
@@ -152,6 +205,12 @@ export function validateBundles(bundles: unknown, path: string): asserts bundles
       }
     }
   }
+  const [cycle] = findBundleCycles(bundles as BundleDef[]);
+  if (cycle !== undefined) {
+    throw new Error(
+      `Invalid config at ${path}: bundle definitions are circular: ${[...cycle, cycle[0]].join(' -> ')}.`,
+    );
+  }
 }
 
 function validateRules(rules: RulesConfig, path: string): void {
@@ -203,6 +262,26 @@ export function findWooStore(config: AppConfig, name: string): WooStoreConfig {
   if (!store) {
     throw new Error(
       `WooCommerce store "${name}" not found in config. Available: ${(config.woocommerce ?? []).map((s) => s.name).join(', ') || '(none)'}`,
+    );
+  }
+  return store;
+}
+
+export function findBigCommerceStore(config: AppConfig, name: string): BigCommerceStoreConfig {
+  const store = (config.bigcommerce ?? []).find((s) => s.name === name);
+  if (!store) {
+    throw new Error(
+      `BigCommerce store "${name}" not found in config. Available: ${(config.bigcommerce ?? []).map((s) => s.name).join(', ') || '(none)'}`,
+    );
+  }
+  return store;
+}
+
+export function findEbayStore(config: AppConfig, name: string): EbayStoreConfig {
+  const store = (config.ebay ?? []).find((s) => s.name === name);
+  if (!store) {
+    throw new Error(
+      `eBay account "${name}" not found in config. Available: ${(config.ebay ?? []).map((s) => s.name).join(', ') || '(none)'}`,
     );
   }
   return store;

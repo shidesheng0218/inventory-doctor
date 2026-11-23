@@ -6,25 +6,32 @@ import { diagnose } from './core/diagnose.js';
 import { normalizeSku } from './core/normalize.js';
 import { loadCsv, type CsvAdapterResult } from './adapters/csv/index.js';
 import type { ColumnMapping } from './adapters/csv/generic.js';
-import { findStore, findWooStore, loadConfig, loadConfigIfExists, resolveSecret } from './config.js';
+import { findBigCommerceStore, findEbayStore, findStore, findWooStore, loadConfig, loadConfigIfExists, resolveSecret } from './config.js';
 import { tokenProviderFor } from './adapters/shopify-api/token-provider.js';
 import { ShopifyClient } from './adapters/shopify-api/client.js';
 import { fetchInventory } from './adapters/shopify-api/fetch-inventory.js';
 import { WooClient } from './adapters/woocommerce/client.js';
 import { fetchWooInventory } from './adapters/woocommerce/fetch-inventory.js';
-import { listSnapshotStubs, loadSnapshot, loadSnapshotWindow } from './snapshots.js';
+import { BigCommerceClient } from './adapters/bigcommerce/client.js';
+import { fetchBigCommerceInventory } from './adapters/bigcommerce/fetch-inventory.js';
+import { EbayClient } from './adapters/ebay/client.js';
+import { fetchEbayInventory } from './adapters/ebay/fetch-inventory.js';
+import { listSnapshotStubs, loadSnapshot, loadSnapshotWindow, type LoadedSnapshot } from './snapshots.js';
 import { nightlyZero } from './core/rules/nightly-zero.js';
 
 export type SourceInput =
   | { kind: 'csv'; path: string; name?: string }
   | { kind: 'store'; name: string }
   | { kind: 'woo'; name: string }
+  | { kind: 'bigcommerce'; name: string }
+  | { kind: 'ebay'; name: string }
   | { kind: 'snapshot'; ref: string };
 
 // A source argument on the command line or in MCP is either a CSV file path,
 // "store:<name>" (a Shopify store from inventory-doctor.json), "woo:<name>"
-// (a WooCommerce store from the same file), or "snapshot:<ref>"
-// (a saved snapshot — "<name>", "<name>@<id>", or a file path).
+// (a WooCommerce store from the same file), "bc:<name>" (BigCommerce),
+// "ebay:<name>" (eBay), or "snapshot:<ref>" (a saved snapshot — "<name>",
+// "<name>@<id>", or a file path).
 export function parseSourceArg(value: string): SourceInput {
   if (value.startsWith('store:')) {
     const name = value.slice('store:'.length).trim();
@@ -35,6 +42,16 @@ export function parseSourceArg(value: string): SourceInput {
     const name = value.slice('woo:'.length).trim();
     if (name === '') throw new Error('source "woo:" is missing the store name, expected "woo:<name>"');
     return { kind: 'woo', name };
+  }
+  if (value.startsWith('bc:')) {
+    const name = value.slice('bc:'.length).trim();
+    if (name === '') throw new Error('source "bc:" is missing the store name, expected "bc:<name>"');
+    return { kind: 'bigcommerce', name };
+  }
+  if (value.startsWith('ebay:')) {
+    const name = value.slice('ebay:'.length).trim();
+    if (name === '') throw new Error('source "ebay:" is missing the account name, expected "ebay:<name>"');
+    return { kind: 'ebay', name };
   }
   if (value.startsWith('snapshot:')) {
     const ref = value.slice('snapshot:'.length).trim();
@@ -106,6 +123,30 @@ async function loadSourceUnchecked(input: SourceInput, options: LoadOptions): Pr
     });
     const records = await fetchWooInventory(client, store.name);
     return { name: store.name, records, detail: `WooCommerce REST API (${store.baseUrl})` };
+  }
+
+  if (input.kind === 'bigcommerce') {
+    const config = await loadConfig(options.configPath);
+    const store = findBigCommerceStore(config, input.name);
+    const client = new BigCommerceClient({
+      storeHash: store.storeHash,
+      accessToken: resolveSecret(store.accessToken),
+    });
+    const records = await fetchBigCommerceInventory(client, store.name);
+    return { name: store.name, records, detail: `BigCommerce V3 API (store ${store.storeHash})` };
+  }
+
+  if (input.kind === 'ebay') {
+    const config = await loadConfig(options.configPath);
+    const account = findEbayStore(config, input.name);
+    const client = new EbayClient({
+      clientId: resolveSecret(account.clientId),
+      clientSecret: resolveSecret(account.clientSecret),
+      refreshToken: resolveSecret(account.refreshToken),
+      ...(account.sandbox === undefined ? {} : { sandbox: account.sandbox }),
+    });
+    const records = await fetchEbayInventory(client, account.name);
+    return { name: account.name, records, detail: `eBay Sell Inventory API${account.sandbox === true ? ' (sandbox)' : ''}` };
   }
 
   const config = await loadConfig(options.configPath);
@@ -293,9 +334,19 @@ export async function runSnapshotCheck(
   name: string,
   options: SnapshotCheckOptions = {},
 ): Promise<SnapshotCheckResult> {
+  return (await runSnapshotCheckDetailed(name, options)).result;
+}
+
+// Same check, but also hands back the loaded snapshots (with records) so a
+// renderer can chart the flagged SKUs without reading the files a second time.
+// Kept separate from runSnapshotCheck so MCP/JSON output never carries records.
+export async function runSnapshotCheckDetailed(
+  name: string,
+  options: SnapshotCheckOptions = {},
+): Promise<{ result: SnapshotCheckResult; loaded: LoadedSnapshot[] }> {
   const stubs = await listSnapshotStubs(name);
   const loaded = await loadSnapshotWindow(name, options.maxSnapshots);
-  return {
+  const result: SnapshotCheckResult = {
     name,
     snapshots: loaded.map((s) => ({ id: s.id, savedAt: s.savedAt, recordCount: s.recordCount })),
     totalSnapshots: stubs.length,
@@ -303,4 +354,5 @@ export async function runSnapshotCheck(
     findings: nightlyZero(loaded.flatMap((s) => s.records)),
     warnings: [...new Set(loaded.flatMap((s) => s.warnings))],
   };
+  return { result, loaded };
 }

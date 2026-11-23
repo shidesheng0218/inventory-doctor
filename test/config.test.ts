@@ -110,4 +110,20 @@ describe('config bundle validation', () => {
     ]);
     await expect(loadConfig(path)).rejects.toThrow(/bundle sku "gift-kit" is defined more than once/);
   });
+
+  it('rejects circular bundle definitions', async () => {
+    const path = await writeConfigWith([
+      { sku: 'A', components: [{ sku: 'B', quantity: 1 }] },
+      { sku: 'B', components: [{ sku: 'A', quantity: 1 }] },
+    ]);
+    await expect(loadConfig(path)).rejects.toThrow(/bundle definitions are circular: A -> B -> A/);
+  });
+
+  it('accepts nested (non-circular) bundle definitions', async () => {
+    const path = await writeConfigWith([
+      { sku: 'OUTER', components: [{ sku: 'INNER', quantity: 1 }] },
+      { sku: 'INNER', components: [{ sku: 'PART', quantity: 2 }] },
+    ]);
+    await expect(loadConfig(path)).resolves.toBeDefined();
+  });
 });

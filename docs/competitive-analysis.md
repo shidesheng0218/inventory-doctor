@@ -83,13 +83,13 @@
 
 5. ✅ **增加 location-orphan 规则**（检测单侧存在的 location）
 6. ✅ **快照历史与时序检测**（snapshot save/load + nightly-zero 规则，2026-09 已实现）
-7. ⏳ **增强 bundle-availability**：支持嵌套、循环检测、组件缺失
-8. ⏳ **增强 nightly-zero**：支持 location 级时序
+7. ✅ **增强 bundle-availability**：支持嵌套、循环检测（配置层拒绝循环定义，规则层兜底报 warning）、组件缺失
+8. ✅ **增强 nightly-zero**：支持 location 级时序（按 (SKU, location) 分别检测）
 
 ### P2 — 扩大覆盖（试点验证后）
 
 9. ✅ **WooCommerce adapter**（已实现；无多 location，见 README Honest limitations）
-10. ⏳ **Amazon SP-API adapter**（最大缺口，但需明确试点需求）
+10. ⏳ **Amazon SP-API adapter**（最大缺口，但需明确试点需求；已补 Active Listings / FBA 库存报告的 CSV 列名别名，未做 API 直连）
 11. ✅ **修复闭环：`--fix-export`**（2026-09 已实现，但定位为 review-only，不可直接导入）
 12. ⏳ **Shopify OAuth flow**（`auth` 命令已有框架，需 Phase 3 hosted 版）
 13. ✅ **规则配置化**（`inventory-doctor.json`，2026-09 已实现）
@@ -134,3 +134,9 @@
 ---
 
 **维护说明**：本文档应每季度复抓一次价格/评分/功能；竞品页面 URL 和抓取日期必须保留以便复现。
+
+## 五、2026-11-10 补充：新增能力与未验证项
+
+已实现：BigCommerce / eBay 只读适配器（实验性）、Slack / Discord webhook 格式、`init` 交互式配置、`snapshot check --format html` 趋势图。
+
+**未验证**：BigCommerce、eBay 适配器与 Amazon 列名只用手写的接口响应 / 样例表头做了单元测试，没有对真实店铺或卖家账号运行过；上线前需按 pilot-validation.md 的思路做一次只读实测。
