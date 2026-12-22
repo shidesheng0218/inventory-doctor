@@ -56,7 +56,7 @@ export function loadSourceManifest(raw: unknown = readSourceRegistryFile()): Sou
     kinds.add(kind as SourceKind);
 
     const prefix = entry['prefix'];
-    if (prefix !== null && (typeof prefix !== 'string' || !/^[a-z]+:$/.test(prefix))) {
+    if (prefix !== null && (typeof prefix !== 'string' || !/^[a-z][a-z-]*:$/.test(prefix))) {
       throw new Error(`Invalid source registry prefix ${JSON.stringify(prefix)}.`);
     }
     if (prefix !== null) {
