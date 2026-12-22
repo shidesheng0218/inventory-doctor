@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { SOURCE_KINDS } from '../src/sources/types.js';
+import { SOURCE_INPUT_FIELDS, SOURCE_KINDS } from '../src/sources/types.js';
 import { parseSourceArg } from '../src/sources/registry.js';
 import { describeSources, describeSourceArguments, loadSourceManifest, sourceFlags, SOURCE_MANIFEST, type SourceManifestEntry } from '../src/sources/manifest.js';
 import type { SourceKind } from '../src/sources/types.js';
 
-const entry = (kind: SourceKind, prefix: string): SourceManifestEntry => ({
-  kind, prefix, flag: null, optionKey: null, argument: 'name', summary: kind,
-  mcpDescription: kind, multiple: true, emptyError: null,
+const entry = (kind: SourceKind, prefix: string | null): SourceManifestEntry => ({
+  kind, prefix, flag: null, optionKey: null, argument: 'name', inputField: SOURCE_INPUT_FIELDS[kind],
+  summary: kind, mcpDescription: kind, multiple: true, emptyError: prefix === null ? null : 'missing value',
 });
 
 describe('source manifest', () => {
@@ -65,5 +65,23 @@ describe('source registry parsing', () => {
       version: 1,
       sources: [entry('store', 'store:'), entry('woo', 'store:')],
     })).toThrow(/Duplicate source registry prefix/);
+  });
+
+  it('requires every declared kind to be present in the manifest', () => {
+    expect(() => loadSourceManifest({ version: 1, sources: [entry('csv', null)] })).toThrow(/Missing source registry kind/);
+  });
+
+  it('rejects an unknown kind and an invalid prefix', () => {
+    expect(() => loadSourceManifest({ version: 1, sources: [{ ...entry('csv', null), kind: 'demo' }] })).toThrow(/Invalid source registry kind/);
+    expect(() => loadSourceManifest({ version: 1, sources: [entry('store', 'store')] })).toThrow(/Invalid source registry prefix/);
+  });
+
+  it('requires an empty-prefix error for prefixed sources', () => {
+    expect(() => loadSourceManifest({ version: 1, sources: [{ ...entry('store', 'store:'), emptyError: null }] })).toThrow(/empty-prefix error/);
+  });
+
+  it('rejects mismatched flag/optionKey pairs and input fields', () => {
+    expect(() => loadSourceManifest({ version: 1, sources: [{ ...entry('csv', null), flag: '--x', optionKey: null }] })).toThrow(/both be null or both be set/);
+    expect(() => loadSourceManifest({ version: 1, sources: [{ ...entry('store', 'store:'), inputField: 'path' }] })).toThrow(/Invalid source registry inputField/);
   });
 });

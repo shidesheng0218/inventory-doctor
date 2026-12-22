@@ -36,6 +36,33 @@ describe('CLI source flags from the manifest', () => {
     }
   });
 
+  it('collects repeated --csv flags and preserves the empty-CSV skip', async () => {
+    const repeated = await run(['diff', '--csv', 'fixtures/shopify-store-a.csv', '--csv', 'fixtures/shopify-store-b.csv', '--format', 'json']);
+    expect(repeated.code).toBe(1);
+    expect(JSON.parse(repeated.stdout).sources).toEqual(['shopify-store-a', 'shopify-store-b']);
+
+    const empty = await run(['diff', '--csv', '', '--csv', 'fixtures/shopify-store-a.csv']);
+    expect(empty.code).toBe(2);
+    expect(empty.stderr).toContain('diff needs exactly two sources');
+  });
+
+  it('keeps the last --baseline value and rejects empty provider names', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'invdoc-cli-baseline-'));
+    const config = join(dir, 'inventory-doctor.json');
+    await writeFile(config, JSON.stringify({ stores: [] }));
+    try {
+      const baseline = await run(['diff', 'fixtures/shopify-store-a.csv', '--baseline', 'missing-one', '--baseline', 'missing-two', '--config', config]);
+      expect(baseline.code).toBe(2);
+      expect(baseline.stderr).toContain('No snapshots for "missing-two"');
+
+      const empty = await run(['diff', '--store', '', '--csv', 'fixtures/shopify-store-a.csv', '--config', config]);
+      expect(empty.code).toBe(2);
+      expect(empty.stderr).toContain('store:<name>');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('documents every source prefix on snapshot save', async () => {
     const result = await run(['snapshot', 'save', '--help']);
     for (const token of ['store:<name>', 'woo:<name>', 'bc:<name>', 'ebay:<name>', 'snapshot:<name>']) {

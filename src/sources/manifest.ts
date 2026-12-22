@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { SOURCE_KINDS, type SourceKind } from './types.js';
+import { SOURCE_INPUT_FIELDS, SOURCE_KINDS, type SourceKind } from './types.js';
 
 // Single source of truth for source metadata shared by the CLI, MCP and the
 // GitHub Action. Runtime loaders live in src/sources/*; this manifest carries
@@ -10,6 +10,7 @@ export interface SourceManifestEntry {
   flag: string | null;
   optionKey: string | null;
   argument: string;
+  inputField: 'path' | 'name' | 'ref';
   summary: string;
   mcpDescription: string;
   multiple: boolean;
@@ -90,15 +91,26 @@ export function loadSourceManifest(raw: unknown = readSourceRegistryFile()): Sou
     }
 
     const argument = entry['argument'];
+    const inputField = entry['inputField'];
     const summary = entry['summary'];
     const mcpDescription = entry['mcpDescription'];
     const multiple = entry['multiple'];
     const emptyError = entry['emptyError'];
     if (typeof argument !== 'string' || argument === '') throw new Error(`Invalid source registry argument for ${kind}.`);
+    if (inputField !== 'path' && inputField !== 'name' && inputField !== 'ref') {
+      throw new Error(`Invalid source registry inputField for ${kind}.`);
+    }
+    if (SOURCE_INPUT_FIELDS[kind as SourceKind] !== inputField) {
+      throw new Error(`Invalid source registry inputField for ${kind}: expected ${SOURCE_INPUT_FIELDS[kind as SourceKind]}.`);
+    }
     if (typeof summary !== 'string' || summary === '') throw new Error(`Invalid source registry summary for ${kind}.`);
     if (typeof mcpDescription !== 'string' || mcpDescription === '') throw new Error(`Invalid source registry mcpDescription for ${kind}.`);
     if (typeof multiple !== 'boolean') throw new Error(`Invalid source registry multiple flag for ${kind}.`);
     if (emptyError !== null && typeof emptyError !== 'string') throw new Error(`Invalid source registry emptyError for ${kind}.`);
+    if (prefix === null && emptyError !== null) throw new Error(`Invalid source registry emptyError for ${kind}: expected null without a prefix.`);
+    if (prefix !== null && (typeof emptyError !== 'string' || emptyError === '')) {
+      throw new Error(`Invalid source registry emptyError for ${kind}: a prefixed source needs an empty-prefix error.`);
+    }
 
     sources.push({
       kind: kind as SourceKind,
@@ -106,11 +118,16 @@ export function loadSourceManifest(raw: unknown = readSourceRegistryFile()): Sou
       flag: flag as string | null,
       optionKey: optionKey as string | null,
       argument,
+      inputField,
       summary,
       mcpDescription,
       multiple,
       emptyError,
     });
+  }
+
+  for (const kind of SOURCE_KINDS) {
+    if (!kinds.has(kind)) throw new Error(`Missing source registry kind ${kind}.`);
   }
 
   return { version: 1, sources };

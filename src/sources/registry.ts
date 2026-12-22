@@ -1,5 +1,5 @@
 import { SOURCE_MANIFEST } from './manifest.js';
-import type { LoadOptions, LoadedSource, SourceInput, SourceKind, SourceLoader } from './types.js';
+import { SOURCE_INPUT_FIELDS, type LoadOptions, type LoadedSource, type SourceInput, type SourceKind, type SourceLoader } from './types.js';
 import { loadCsvSource } from './csv.js';
 import { loadSnapshotSource } from './snapshot.js';
 import { loadStoreSource } from './shopify.js';
@@ -25,20 +25,8 @@ export function parseSourceArg(value: string): SourceInput {
     if (rest === '') {
       throw new Error(source.emptyError ?? `source "${source.prefix}" is missing a value`);
     }
-    switch (source.kind) {
-      case 'csv':
-        return { kind: 'csv', path: rest };
-      case 'store':
-        return { kind: 'store', name: rest };
-      case 'woo':
-        return { kind: 'woo', name: rest };
-      case 'bigcommerce':
-        return { kind: 'bigcommerce', name: rest };
-      case 'ebay':
-        return { kind: 'ebay', name: rest };
-      case 'snapshot':
-        return { kind: 'snapshot', ref: rest };
-    }
+    const field = SOURCE_INPUT_FIELDS[source.kind];
+    return { kind: source.kind, [field]: rest } as SourceInput;
   }
   return { kind: 'csv', path: value };
 }

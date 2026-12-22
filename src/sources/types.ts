@@ -5,6 +5,17 @@ export const SOURCE_KINDS = ['csv', 'store', 'woo', 'bigcommerce', 'ebay', 'snap
 
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
+// Which SourceInput field carries the value after the prefix. The mapped type
+// makes a new kind a compile error until its input field is declared.
+export const SOURCE_INPUT_FIELDS = {
+  csv: 'path',
+  store: 'name',
+  woo: 'name',
+  bigcommerce: 'name',
+  ebay: 'name',
+  snapshot: 'ref',
+} as const satisfies Record<SourceKind, 'path' | 'name' | 'ref'>;
+
 // A source argument on the command line or in MCP is a CSV path, a configured
 // store reference, or a saved snapshot reference. Keep the discriminated union
 // stable: library callers and tests construct these values directly.

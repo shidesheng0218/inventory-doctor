@@ -124,6 +124,9 @@ diff
             : [raw];
         for (const value of values) {
           if (typeof value !== 'string') throw new Error(`${source.flag} requires a string value`);
+          // Preserve the old `if (path)` behavior: an explicitly empty CSV
+          // flag is ignored instead of becoming a source with an empty path.
+          if (source.prefix === null && value === '') continue;
           inputs.push(source.prefix === null ? parseSourceArg(value) : parseSourceArg(`${source.prefix}${value}`));
         }
       }
