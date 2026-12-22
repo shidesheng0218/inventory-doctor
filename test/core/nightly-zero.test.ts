@@ -16,6 +16,7 @@ describe('nightly-zero (time-series rule)', () => {
   it('orders shuffled same-second snapshots by numeric sequence across many rows', () => {
     const records = [10, 2, 1].flatMap((sequence) =>
       Array.from({ length: 100 }, (_, i) => rec({
+        source: `s@${sequence}`,
         sku: `SKU-${i}`,
         quantity: sequence === 10 ? 0 : 10,
         meta: { snapshotId: `snapshot-${sequence}`, snapshotAt: T1, snapshotSequence: String(sequence) },

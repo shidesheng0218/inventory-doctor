@@ -2,7 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { DiagnoseOptions, DiagnoseReport, Finding, InventoryRecord } from './core/types.js';
 import { DEFAULT_DIAGNOSE_OPTIONS, validateDiagnoseOptions } from './core/types.js';
-import { diagnose } from './core/diagnose.js';
+import { diagnose, diagnoseWithContext } from './core/diagnose.js';
+import { createDiagnoseContext } from './core/context.js';
+import { selectExplainRecords } from './core/explain.js';
 import { normalizeSku } from './core/normalize.js';
 import { loadCsv, type CsvAdapterResult } from './adapters/csv/index.js';
 import type { ColumnMapping } from './adapters/csv/generic.js';
@@ -259,7 +261,10 @@ export async function explainSku(
   });
 
   const allRecords = loaded.flatMap((s) => s.records);
-  const report = diagnose(allRecords, await resolveDiagnoseOptions(options));
+  const diagnoseOptions = await resolveDiagnoseOptions(options);
+  const candidates = selectExplainRecords(allRecords, sku, diagnoseOptions);
+  const context = createDiagnoseContext(candidates, diagnoseOptions, loaded.map((s) => s.name));
+  const report = diagnoseWithContext(context);
   const findings = report.findings
     .filter((f) => f.sku !== null && normalizeSku(f.sku).canonical === canonical)
     .map((f) => ({ rule: f.rule, severity: f.severity, message: f.message, suggestion: f.suggestion,

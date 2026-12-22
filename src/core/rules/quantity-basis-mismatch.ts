@@ -1,5 +1,5 @@
 import type { Finding, InventoryRecord, QuantityBasis } from '../types.js';
-import { indexBySourceSku } from '../match.js';
+import { createDiagnoseContext, type DiagnoseContext } from '../context.js';
 
 // R10 — quantities from sources with different quantity semantics (available vs
 // on-hand vs product-level inventory vs unknown) are not directly comparable.
@@ -8,10 +8,11 @@ import { indexBySourceSku } from '../match.js';
 //
 // Reported once per source pair and SKU, only when the SKU exists in both
 // sources and at least one record on each side carries a numeric quantity.
-export function quantityBasisMismatch(records: InventoryRecord[]): Finding[] {
+export function quantityBasisMismatch(records: InventoryRecord[], context?: DiagnoseContext): Finding[] {
   const findings: Finding[] = [];
-  const index = indexBySourceSku(records);
-  const sources = [...index.keys()];
+  const ctx = context ?? createDiagnoseContext(records);
+  const index = ctx.bySourceSku;
+  const sources = ctx.sources;
 
   const basisOf = (bucketRecords: InventoryRecord[]): QuantityBasis => {
     const bases = new Set(

@@ -451,6 +451,8 @@ stdout is reserved for JSON-RPC; all logging goes to stderr.
 
 ```bash
 npm test             # vitest — rules, CSV/API adapters, snapshots, MCP, Action
+npm run typecheck    # strict typecheck of src/
+npm run typecheck:test # strict typecheck of src/ + test/
 npm run demo -- --format json
 npm run build        # clean + tsc + shebang
 npm run check:stdout # guards the MCP stdout discipline

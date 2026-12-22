@@ -1,14 +1,13 @@
 import type { Finding, InventoryRecord } from '../types.js';
 import {
   aggregateQuantity,
-  groupByCanonicalSku,
   hasLocationDimension,
   perLocationQuantities,
-  sourcePairs,
   type SkuBucket,
 } from '../match.js';
 import { normalizeSku } from '../normalize.js';
 import { DEFAULT_DIAGNOSE_OPTIONS, type DiagnoseOptions } from '../types.js';
+import { createDiagnoseContext, type DiagnoseContext } from '../context.js';
 
 // R2 — observed quantities/policies with conditional availability risk:
 //   quantity <= 0 in one source but > 0 in another;
@@ -23,9 +22,11 @@ import { DEFAULT_DIAGNOSE_OPTIONS, type DiagnoseOptions } from '../types.js';
 export function oversellRisk(
   records: InventoryRecord[],
   options: DiagnoseOptions = DEFAULT_DIAGNOSE_OPTIONS,
+  context?: DiagnoseContext,
 ): Finding[] {
+  const ctx = context ?? createDiagnoseContext(records, options);
   const findings: Finding[] = [];
-  const pairs = sourcePairs(records);
+  const pairs = ctx.sourcePairs;
 
   // Continue-selling policy (Shopify "Continue selling when out of stock").
   // This needs no second source — it is true of one store right now — so it is
@@ -58,8 +59,8 @@ export function oversellRisk(
   }
 
   for (const [a, b] of options.inventoryRelationship === 'independent' ? [] : pairs) {
-    const mapA = groupByCanonicalSku(records, a);
-    const mapB = groupByCanonicalSku(records, b);
+    const mapA = ctx.bySourceSku.get(a)!;
+    const mapB = ctx.bySourceSku.get(b)!;
 
     for (const [canonical, bucketA] of mapA) {
       const bucketB = mapB.get(canonical);

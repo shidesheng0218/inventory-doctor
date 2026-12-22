@@ -1,13 +1,14 @@
 import type { Finding, InventoryRecord } from '../types.js';
-import { indexBySourceSku } from '../match.js';
 import { normalizeSku } from '../normalize.js';
+import { createDiagnoseContext, type DiagnoseContext } from '../context.js';
 
 // R6 — inventory tracker off in one source while another source manages stock
 // for the same SKU: the untracked side will never decrement, so sync drifts.
-export function untracked(records: InventoryRecord[]): Finding[] {
+export function untracked(records: InventoryRecord[], context?: DiagnoseContext): Finding[] {
   const findings: Finding[] = [];
-  const index = indexBySourceSku(records);
-  const sources = [...index.keys()];
+  const ctx = context ?? createDiagnoseContext(records);
+  const index = ctx.bySourceSku;
+  const sources = ctx.sources;
 
   for (const r of records) {
     if (r.tracked !== false) continue;
