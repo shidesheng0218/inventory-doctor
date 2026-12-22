@@ -72,6 +72,7 @@ describe('npm pack smoke test', () => {
       'dist/core/explain.js',
       'dist/snapshots.js',
       'dist/adapters/shopify-api/index.js',
+      'source-registry.json',
       'fixtures/demo-config.json',
       'fixtures/shopify-store-a.csv',
       'CHANGELOG.md',
