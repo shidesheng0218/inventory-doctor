@@ -2,6 +2,7 @@
 
 > **调研日期**：2026-11-04（实时抓取 Shopify App Store + 厂商官网）  
 > **上次更新**：2026-09  
+> **文档同步**：2026-12-22（v0.6.0 发布整理）  
 > **调研范围**：Shopify 生态 500+ 库存同步应用中的头部产品、数据源导入工具、全量库存管理平台
 
 ## 重要发现（2026-11 更新）
@@ -91,13 +92,14 @@
 9. ✅ **WooCommerce adapter**（已实现；无多 location，见 README Honest limitations）
 10. ⏳ **Amazon SP-API adapter**（最大缺口，但需明确试点需求；已补 Active Listings / FBA 库存报告的 CSV 列名别名，未做 API 直连）
 11. ✅ **修复闭环：`--fix-export`**（2026-09 已实现，但定位为 review-only，不可直接导入）
-12. ⏳ **Shopify OAuth flow**（`auth` 命令已有框架，需 Phase 3 hosted 版）
+12. ✅ **Shopify OAuth flow**（`auth` 一次性 loopback 授权已实现；Phase 3 hosted 安装流仍未开始）
 13. ✅ **规则配置化**（`inventory-doctor.json`，2026-09 已实现）
+- ✅ **BigCommerce / eBay 只读适配器**（实验性；`bc:` / `ebay:` 来源前缀，需真实账号验证）
 
 ### P3 — 分发与体验
 
 14. ✅ **HTML 报告**（`--format html`，2026-09 已实现）
-15. ✅ **npm 发布**（`npm view` 显示 latest = 0.5.0）
+15. ✅ **npm 发布**（当前 `package.json` 版本 0.6.0；正式发布后核对 npm dist-tag）
 16. ✅ **GitHub Action**（composite action，2026-09 已实现）
 17. ✅ **MCP server**（6 个工具；`server.json` / Smithery / Glama 清单已就绪，注册表收录状态未核验）
 18. ✅ **更新竞品文档**（本次更新）
@@ -135,8 +137,8 @@
 
 **维护说明**：本文档应每季度复抓一次价格/评分/功能；竞品页面 URL 和抓取日期必须保留以便复现。
 
-## 五、2026-11-10 补充：新增能力与未验证项
+## 五、2026-12-22 发布整理：v0.6.0 能力与未验证项
 
-已实现：BigCommerce / eBay 只读适配器（实验性）、Slack / Discord webhook 格式、`init` 交互式配置、`snapshot check --format html` 趋势图。
+v0.6.0 收口 2026-11 的新增能力：BigCommerce / eBay 只读适配器（实验性）、Amazon Active Listings / FBA 库存报告 CSV 列名别名、Slack / Discord webhook 格式、`init` 交互式配置、`snapshot check --format html` 趋势图、bundle 嵌套与循环检测、`nightly-zero` 按 (SKU, location) 时序。
 
 **未验证**：BigCommerce、eBay 适配器与 Amazon 列名只用手写的接口响应 / 样例表头做了单元测试，没有对真实店铺或卖家账号运行过；上线前需按 pilot-validation.md 的思路做一次只读实测。

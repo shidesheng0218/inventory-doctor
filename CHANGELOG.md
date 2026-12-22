@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.6.0 — 2026-12-22
+
+Release packaging for the November feature line: new commerce adapters,
+interactive setup, alert formats, snapshot charts and deeper bundle/time-series
+diagnostics. No breaking CLI or public API changes.
+
+### Added
+
+- **BigCommerce read-only adapter** (`bc:<name>` / `--bc`): reads the V3 catalog
+  inventory, respects `none` / `product` / `variant` tracking modes, and honors
+  the API rate-limit reset header. Single-location and experimental — unit-tested
+  against hand-written responses, not yet verified on a live store.
+- **eBay read-only adapter** (`ebay:<name>` / `--ebay`): Sell Inventory API with
+  refresh-token OAuth, `sell.inventory.readonly` scope only, optional sandbox.
+  Unit-tested against hand-written responses, not yet verified on a live account.
+- **Amazon report CSV support**: Active Listings and FBA inventory report header
+  aliases; blank `quantity` on FBA rows stays unknown and does not fire
+  `blank-vs-zero`.
+- **`inventory-doctor init`**: interactive config generator that stores secrets
+  as `env:VAR_NAME` references, validates before writing, and refuses to
+  overwrite unless `--force` is passed.
+- **Slack and Discord webhook formats** (`--webhook-format`, `notify.webhookFormat`):
+  auto-detected from the webhook URL, with Slack escaping and Discord mentions
+  disabled.
+- **`snapshot check --format html`**: self-contained report with an inline SVG
+  quantity chart per flagged SKU/location; gaps mean unknown, never zero.
+- **Nested bundle resolution and cycle detection** in `bundle-availability`:
+  nested bundles are resolved recursively; config validation rejects circular
+  definitions and the library reports them as warnings.
+- **Location-level `nightly-zero`**: time-series are tracked per (SKU, location)
+  so a wiped warehouse is not masked by another location.
+
+### Changed
+
+- CLI, MCP, config and GitHub Action accept `bc:` and `ebay:` sources;
+  `snapshot save` accepts `woo:`, `bc:` and `ebay:` sources.
+- `action.yml` and `server.json` descriptions list all supported sources.
+- README, competitive analysis and the v0.5.2 optimization design record the
+  new capabilities and the remaining live-validation gaps.
+
+### Verification
+
+- 434 tests across 32 files.
+- `npm run typecheck`, `npm run build`, `npm run check:stdout`,
+  `npm run check:versions`.
+
 ## 0.5.3 — 2026-11-04
 
 Unifies the 0.5.2 line (new rules and CSV boundary fixes) with the 0.5.1

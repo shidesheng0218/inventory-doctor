@@ -210,9 +210,9 @@ Run a diff in CI with the composite action from this repo (published to the
 marketplace):
 
 ```yaml
-- uses: shidesheng0218/inventory-doctor@main   # pin a release tag in production
+- uses: shidesheng0218/inventory-doctor@v0.6.0
   with:
-    source-a: exports/store-a.csv        # or store:<name> / snapshot:<name>
+    source-a: exports/store-a.csv        # or store:<name> / woo:<name> / bc:<name> / ebay:<name> / snapshot:<name>
     source-b: exports/store-b.csv
     # config: path/to/inventory-doctor.json   # only if not in a default location
     # format: terminal                       # terminal | markdown | html
@@ -443,13 +443,14 @@ stdout is reserved for JSON-RPC; all logging goes to stderr.
 
 - **Time-series needs saved snapshots.** `snapshot check` detects silent zeroing across history, but only over snapshots you actually saved — it cannot reconstruct the past before the first save.
 - **WooCommerce has no multi-location inventory** in core; per-location diagnosis on that side needs a CSV export from a multi-location plugin instead.
-- Amazon report headers vary by marketplace and report options; detection is best-effort via column aliases, and `--map` is the escape hatch.
+- **BigCommerce and eBay adapters are experimental** and covered by unit tests against hand-written API responses; run a live read-only check against your own account before relying on them.
+- Amazon report headers vary by marketplace and report options; detection is best-effort via column aliases, and `--map` is the escape hatch. The bundled aliases have not been checked against live seller exports.
 - Product CSVs carry no per-location inventory; multi-location diagnosis needs the inventory CSV export or the API.
 
 ## Development
 
 ```bash
-npm test             # vitest — rules, CSV adapters, token cache, throttle logic
+npm test             # vitest — rules, CSV/API adapters, snapshots, MCP, Action
 npm run demo -- --format json
 npm run build        # clean + tsc + shebang
 npm run check:stdout # guards the MCP stdout discipline
@@ -457,7 +458,8 @@ npm run check:versions # package/CLI/MCP/manifest/Action versions agree
 ```
 
 `package.json` is the single version source. `npm run sync-version <x.y.z>`
-updates every declaration (CLI, MCP server, `server.json`, Action default,
-README tag) and `check:versions` enforces it in CI.
+updates every pinned declaration (CLI, MCP server, `server.json`, README tag,
+and the Action default unless it uses the `latest` dist-tag) and
+`check:versions` enforces it in CI.
 
-Architecture: `src/core/` is a pure-function diagnostic kernel (`(records: InventoryRecord[]) => Finding[]`, zero I/O); `src/adapters/` turn CSVs and the Shopify API into that intermediate representation; CLI and MCP layers only parse arguments and format output. Adding a new source (WooCommerce, BigCommerce, …) means adding one adapter, no refactor.
+Architecture: `src/core/` is a pure-function diagnostic kernel (`(records: InventoryRecord[]) => Finding[]`, zero I/O); `src/adapters/` turn CSVs and commerce APIs into that intermediate representation; CLI and MCP layers only parse arguments and format output. Adding a new source means writing one adapter and wiring it into config, source parsing and the CLI/MCP surfaces.

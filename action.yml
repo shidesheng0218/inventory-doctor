@@ -1,5 +1,5 @@
 name: inventory-doctor
-description: Diff two inventory snapshots (CSV files, Shopify/WooCommerce stores, or saved snapshots) and upload the diagnostic report as an artifact. Exits 1 when critical findings exist, failing the job.
+description: Diff two inventory sources (CSV exports, Shopify/WooCommerce/BigCommerce/eBay stores, or saved snapshots) and upload the diagnostic report as an artifact. Exits 1 when critical findings exist, failing the job.
 author: shidesheng0218
 branding:
   icon: activity
@@ -7,10 +7,10 @@ branding:
 
 inputs:
   source-a:
-    description: First source — CSV path, `store:<name>`, or `snapshot:<name>[@<id>]`
+    description: First source — CSV path, `store:<name>`, `woo:<name>`, `bc:<name>`, `ebay:<name>`, or `snapshot:<name>[@<id>]`
     required: true
   source-b:
-    description: Second source — CSV path, `store:<name>`, or `snapshot:<name>[@<id>]`
+    description: Second source — CSV path, `store:<name>`, `woo:<name>`, `bc:<name>`, `ebay:<name>`, or `snapshot:<name>[@<id>]`
     required: true
   config:
     description: Path to inventory-doctor.json (only needed outside default locations)
