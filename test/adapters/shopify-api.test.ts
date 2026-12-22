@@ -240,7 +240,7 @@ function levelsPage(hasNextPage: boolean, endCursor: string | null, empty = fals
 
 function multiLocationFirst() {
   const first = variantPage(['A'], false, null);
-  first.data.productVariants.nodes[0]!.inventoryItem.inventoryLevels.pageInfo = { hasNextPage: true, endCursor: 'level-1' };
+  Object.assign(first.data.productVariants.nodes[0]!.inventoryItem.inventoryLevels.pageInfo, { hasNextPage: true, endCursor: 'level-1' });
   return first;
 }
 

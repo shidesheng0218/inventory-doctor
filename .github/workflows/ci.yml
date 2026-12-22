@@ -27,6 +27,9 @@ jobs:
       - name: Version metadata is consistent
         run: pnpm run check:versions
 
+      - name: Typecheck source and tests
+        run: pnpm run typecheck:test
+
       - name: Unit + e2e tests
         run: pnpm vitest run
 

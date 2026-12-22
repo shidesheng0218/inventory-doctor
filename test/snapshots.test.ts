@@ -126,7 +126,7 @@ describe('snapshot storage', () => {
 
   it('supports dry-run planning and sorts same-second suffixes numerically', async () => {
     const when = new Date('2026-09-01T08:00:00Z');
-    for (let n = 1; n <= 12; n++) await saveSnapshot('sort', [rec({ quantity: n })], when);
+    for (let n = 1; n <= 12; n++) await saveSnapshot('sort', [rec({ source: 'sort', sku: 'SKU-1', quantity: n })], when);
     const unknown = ['not-a-snapshot.jsonl', '2026-02-30T08-00-00.jsonl', '2026-09-01T08-00-00-01.jsonl'];
     for (const file of unknown) await writeFile(join(dir, 'sort', file), '{}');
     await mkdir(join(dir, 'sort', '2026-09-01T08-00-00-13.jsonl'));

@@ -451,6 +451,8 @@ stdout is reserved for JSON-RPC; all logging goes to stderr.
 
 ```bash
 npm test             # vitest — rules, CSV/API adapters, snapshots, MCP, Action
+npm run typecheck    # strict typecheck of src/
+npm run typecheck:test # strict typecheck of src/ + test/
 npm run demo -- --format json
 npm run build        # clean + tsc + shebang
 npm run check:stdout # guards the MCP stdout discipline
@@ -462,4 +464,6 @@ updates every pinned declaration (CLI, MCP server, `server.json`, README tag,
 and the Action default unless it uses the `latest` dist-tag) and
 `check:versions` enforces it in CI.
 
-Architecture: `src/core/` is a pure-function diagnostic kernel (`(records: InventoryRecord[]) => Finding[]`, zero I/O); `src/adapters/` turn CSVs and commerce APIs into that intermediate representation; CLI and MCP layers only parse arguments and format output. Adding a new source means writing one adapter and wiring it into config, source parsing and the CLI/MCP surfaces.
+Architecture: `src/core/` is a pure-function diagnostic kernel (`(records: InventoryRecord[]) => Finding[]`, zero I/O); `src/adapters/` turn CSVs and commerce APIs into that intermediate representation; CLI and MCP layers only parse arguments and format output.
+
+Adding a source means adding one adapter, one loader under `src/sources/`, one entry in `source-registry.json`, and one kind/input-field/loader-map entry in `src/sources/types.ts`/`registry.ts`. `run.ts`, the CLI flags, MCP descriptions and the GitHub Action read the registry; only provider-specific config types/validation remain in `config.ts`. `source-registry.json` is the shared source manifest for those surfaces — after changing it, run `pnpm run typecheck:test && pnpm test`.

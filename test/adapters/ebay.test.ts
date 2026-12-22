@@ -63,7 +63,10 @@ describe('EbayClient token handling', () => {
 
   it('does not leak the response body when the token exchange fails', async () => {
     const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(new Response('{"error":"invalid_grant","refresh_token":"rtok"}', { status: 400 }));
-    const err = await makeClient(fetchFn).getToken().catch((e: unknown) => e as Error);
+    const err = await makeClient(fetchFn).getToken().then(
+      () => new Error('expected token exchange to fail'),
+      (e: unknown) => e as Error,
+    );
     expect(err.message).toMatch(/HTTP 400/);
     expect(err.message).not.toContain('rtok');
   });

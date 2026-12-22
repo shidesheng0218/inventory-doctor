@@ -19,7 +19,7 @@ describe('quantity-basis-mismatch', () => {
   it('reports info when both bases are unknown', () => {
     const records = [
       rec({ source: 'a', sku: 'Y', quantity: 5, quantityBasis: 'unknown' }),
-      rec({ source: 'b', sku: 'Y', quantity: 5, quantityBasis: undefined }),
+      rec({ source: 'b', sku: 'Y', quantity: 5 }),
     ];
     const findings = quantityBasisMismatch(records);
     expect(findings).toHaveLength(1);

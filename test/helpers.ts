@@ -1,4 +1,4 @@
-import type { InventoryRecord } from '../../src/core/types.js';
+import type { InventoryRecord } from '../src/core/types.js';
 
 export function rec(partial: Partial<InventoryRecord> & { source: string; sku: string | null }): InventoryRecord {
   const quantity = partial.quantity === undefined ? 1 : partial.quantity;

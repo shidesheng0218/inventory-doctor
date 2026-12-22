@@ -1,77 +1,17 @@
-import { readFile } from 'node:fs/promises';
-import { basename } from 'node:path';
 import type { DiagnoseOptions, DiagnoseReport, Finding, InventoryRecord } from './core/types.js';
 import { DEFAULT_DIAGNOSE_OPTIONS, validateDiagnoseOptions } from './core/types.js';
-import { diagnose } from './core/diagnose.js';
+import { diagnose, diagnoseWithContext } from './core/diagnose.js';
+import { createDiagnoseContext } from './core/context.js';
+import { selectExplainRecords } from './core/explain.js';
 import { normalizeSku } from './core/normalize.js';
-import { loadCsv, type CsvAdapterResult } from './adapters/csv/index.js';
-import type { ColumnMapping } from './adapters/csv/generic.js';
-import { findBigCommerceStore, findEbayStore, findStore, findWooStore, loadConfig, loadConfigIfExists, resolveSecret } from './config.js';
-import { tokenProviderFor } from './adapters/shopify-api/token-provider.js';
-import { ShopifyClient } from './adapters/shopify-api/client.js';
-import { fetchInventory } from './adapters/shopify-api/fetch-inventory.js';
-import { WooClient } from './adapters/woocommerce/client.js';
-import { fetchWooInventory } from './adapters/woocommerce/fetch-inventory.js';
-import { BigCommerceClient } from './adapters/bigcommerce/client.js';
-import { fetchBigCommerceInventory } from './adapters/bigcommerce/fetch-inventory.js';
-import { EbayClient } from './adapters/ebay/client.js';
-import { fetchEbayInventory } from './adapters/ebay/fetch-inventory.js';
-import { listSnapshotStubs, loadSnapshot, loadSnapshotWindow, type LoadedSnapshot } from './snapshots.js';
+import { loadConfigIfExists } from './config.js';
+import { listSnapshotStubs, loadSnapshotWindow, type LoadedSnapshot } from './snapshots.js';
 import { nightlyZero } from './core/rules/nightly-zero.js';
+import { loadSourceUnchecked } from './sources/registry.js';
+import type { LoadOptions, LoadedSource, SourceInput } from './sources/types.js';
 
-export type SourceInput =
-  | { kind: 'csv'; path: string; name?: string }
-  | { kind: 'store'; name: string }
-  | { kind: 'woo'; name: string }
-  | { kind: 'bigcommerce'; name: string }
-  | { kind: 'ebay'; name: string }
-  | { kind: 'snapshot'; ref: string };
-
-// A source argument on the command line or in MCP is either a CSV file path,
-// "store:<name>" (a Shopify store from inventory-doctor.json), "woo:<name>"
-// (a WooCommerce store from the same file), "bc:<name>" (BigCommerce),
-// "ebay:<name>" (eBay), or "snapshot:<ref>" (a saved snapshot — "<name>",
-// "<name>@<id>", or a file path).
-export function parseSourceArg(value: string): SourceInput {
-  if (value.startsWith('store:')) {
-    const name = value.slice('store:'.length).trim();
-    if (name === '') throw new Error('source "store:" is missing the store name, expected "store:<name>"');
-    return { kind: 'store', name };
-  }
-  if (value.startsWith('woo:')) {
-    const name = value.slice('woo:'.length).trim();
-    if (name === '') throw new Error('source "woo:" is missing the store name, expected "woo:<name>"');
-    return { kind: 'woo', name };
-  }
-  if (value.startsWith('bc:')) {
-    const name = value.slice('bc:'.length).trim();
-    if (name === '') throw new Error('source "bc:" is missing the store name, expected "bc:<name>"');
-    return { kind: 'bigcommerce', name };
-  }
-  if (value.startsWith('ebay:')) {
-    const name = value.slice('ebay:'.length).trim();
-    if (name === '') throw new Error('source "ebay:" is missing the account name, expected "ebay:<name>"');
-    return { kind: 'ebay', name };
-  }
-  if (value.startsWith('snapshot:')) {
-    const ref = value.slice('snapshot:'.length).trim();
-    if (ref === '') throw new Error('source "snapshot:" is missing the reference, expected "snapshot:<name>[@<id>]"');
-    return { kind: 'snapshot', ref };
-  }
-  return { kind: 'csv', path: value };
-}
-
-export interface LoadedSource {
-  name: string;
-  records: InventoryRecord[];
-  detail: string; // e.g. detected CSV format, shown to the user
-  warnings?: string[];
-}
-
-export interface LoadOptions {
-  configPath?: string | undefined;
-  columnMapping?: ColumnMapping | undefined;
-}
+export { parseSourceArg } from './sources/registry.js';
+export type { LoadOptions, LoadedSource, SourceInput };
 
 export async function loadSource(input: SourceInput, options: LoadOptions = {}): Promise<LoadedSource> {
   const loaded = await loadSourceUnchecked(input, options);
@@ -85,82 +25,6 @@ export async function loadSource(input: SourceInput, options: LoadOptions = {}):
     throw new Error(`Source "${loaded.name}" loaded 0 records — nothing to diagnose.${hint}`);
   }
   return loaded;
-}
-
-async function loadSourceUnchecked(input: SourceInput, options: LoadOptions): Promise<LoadedSource> {
-  if (input.kind === 'csv') {
-    let content: string;
-    try {
-      content = await readFile(input.path, 'utf8');
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        throw new Error(`CSV file not found: ${input.path}`);
-      }
-      throw err;
-    }
-    const name = input.name ?? basename(input.path).replace(/\.(csv|tsv|txt)$/i, '');
-    const result: CsvAdapterResult = loadCsv(content, name, options.columnMapping ?? {});
-    return { name, records: result.records, detail: result.detection.reason };
-  }
-
-  if (input.kind === 'snapshot') {
-    const snapshot = await loadSnapshot(input.ref);
-    return {
-      name: `${snapshot.name}@${snapshot.id}`,
-      records: snapshot.records,
-      detail: `snapshot saved ${snapshot.savedAt} (${snapshot.recordCount} records)`,
-      warnings: snapshot.warnings,
-    };
-  }
-
-  if (input.kind === 'woo') {
-    const config = await loadConfig(options.configPath);
-    const store = findWooStore(config, input.name);
-    const client = new WooClient({
-      baseUrl: store.baseUrl,
-      consumerKey: resolveSecret(store.consumerKey),
-      consumerSecret: resolveSecret(store.consumerSecret),
-    });
-    const records = await fetchWooInventory(client, store.name);
-    return { name: store.name, records, detail: `WooCommerce REST API (${store.baseUrl})` };
-  }
-
-  if (input.kind === 'bigcommerce') {
-    const config = await loadConfig(options.configPath);
-    const store = findBigCommerceStore(config, input.name);
-    const client = new BigCommerceClient({
-      storeHash: store.storeHash,
-      accessToken: resolveSecret(store.accessToken),
-    });
-    const records = await fetchBigCommerceInventory(client, store.name);
-    return { name: store.name, records, detail: `BigCommerce V3 API (store ${store.storeHash})` };
-  }
-
-  if (input.kind === 'ebay') {
-    const config = await loadConfig(options.configPath);
-    const account = findEbayStore(config, input.name);
-    const client = new EbayClient({
-      clientId: resolveSecret(account.clientId),
-      clientSecret: resolveSecret(account.clientSecret),
-      refreshToken: resolveSecret(account.refreshToken),
-      ...(account.sandbox === undefined ? {} : { sandbox: account.sandbox }),
-    });
-    const records = await fetchEbayInventory(client, account.name);
-    return { name: account.name, records, detail: `eBay Sell Inventory API${account.sandbox === true ? ' (sandbox)' : ''}` };
-  }
-
-  const config = await loadConfig(options.configPath);
-  const store = findStore(config, input.name);
-  const provider = tokenProviderFor({
-    domain: store.domain,
-    accessToken: store.accessToken ? resolveSecret(store.accessToken) : undefined,
-    clientId: store.clientId ? resolveSecret(store.clientId) : undefined,
-    clientSecret: store.clientSecret ? resolveSecret(store.clientSecret) : undefined,
-    oauth: store.oauth,
-  });
-  const client = new ShopifyClient({ domain: store.domain, tokenProvider: provider });
-  const records = await fetchInventory(client, store.name);
-  return { name: store.name, records, detail: `Shopify Admin API (${store.domain})` };
 }
 
 function assertUniqueSourceNames(sources: LoadedSource[]): void {
@@ -259,7 +123,10 @@ export async function explainSku(
   });
 
   const allRecords = loaded.flatMap((s) => s.records);
-  const report = diagnose(allRecords, await resolveDiagnoseOptions(options));
+  const diagnoseOptions = await resolveDiagnoseOptions(options);
+  const candidates = selectExplainRecords(allRecords, sku, diagnoseOptions);
+  const context = createDiagnoseContext(candidates, diagnoseOptions, loaded.map((s) => s.name));
+  const report = diagnoseWithContext(context);
   const findings = report.findings
     .filter((f) => f.sku !== null && normalizeSku(f.sku).canonical === canonical)
     .map((f) => ({ rule: f.rule, severity: f.severity, message: f.message, suggestion: f.suggestion,

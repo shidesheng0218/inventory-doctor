@@ -1,16 +1,18 @@
 import type { Finding, InventoryRecord } from '../types.js';
-import { hasLocationDimension, indexBySourceSku, perLocationQuantities, sourcePairs } from '../match.js';
+import { hasLocationDimension, perLocationQuantities } from '../match.js';
+import { createDiagnoseContext, type DiagnoseContext } from '../context.js';
 
 // R11 — a location present for a SKU in one source but absent from the other,
 // when BOTH sources carry a location dimension. Per-location comparison skips
 // such locations (nothing to compare against) and the health score only counts
 // them as "unmatched"; this rule names them so a renamed, remapped or
 // filtered-out location is visible instead of hiding inside a score.
-export function locationOrphan(records: InventoryRecord[]): Finding[] {
+export function locationOrphan(records: InventoryRecord[], context?: DiagnoseContext): Finding[] {
   const findings: Finding[] = [];
-  const index = indexBySourceSku(records);
+  const ctx = context ?? createDiagnoseContext(records);
+  const index = ctx.bySourceSku;
 
-  for (const [a, b] of sourcePairs(records)) {
+  for (const [a, b] of ctx.sourcePairs) {
     const mapA = index.get(a)!;
     const mapB = index.get(b)!;
 

@@ -1,6 +1,7 @@
 import type { Finding, InventoryRecord } from '../types.js';
 import { normalizeSku } from '../normalize.js';
-import { distinctSources, indexBySourceSku, groupBySkuLocation, sourcePairs } from '../match.js';
+import { groupBySkuLocation } from '../match.js';
+import { createDiagnoseContext, type DiagnoseContext } from '../context.js';
 
 // R1 — cross-source SKU mapping diagnostics:
 //   case-only mismatch, whitespace/invisible mismatch, prefix/suffix variants,
@@ -10,12 +11,13 @@ import { distinctSources, indexBySourceSku, groupBySkuLocation, sourcePairs } fr
 // legitimately has two rows with different quantities — that is NOT a
 // duplicate. Only same-(sku, location) repeats with differing quantities fire.
 
-export function skuMismatch(records: InventoryRecord[]): Finding[] {
+export function skuMismatch(records: InventoryRecord[], context?: DiagnoseContext): Finding[] {
   const findings: Finding[] = [];
+  const ctx = context ?? createDiagnoseContext(records);
+  const index = ctx.bySourceSku;
 
-  const index = indexBySourceSku(records);
   // One-to-many duplicates belong to a source, independently of source pairs.
-  for (const source of distinctSources(records)) {
+  for (const source of ctx.sources) {
     const grouped = groupBySkuLocation(records, source);
     for (const bucket of grouped.values()) {
       if (bucket.records.length < 2) continue;
@@ -43,7 +45,7 @@ export function skuMismatch(records: InventoryRecord[]): Finding[] {
     }
   }
 
-  for (const [a, b] of sourcePairs(records)) {
+  for (const [a, b] of ctx.sourcePairs) {
     const mapA = index.get(a)!;
     const mapB = index.get(b)!;
 

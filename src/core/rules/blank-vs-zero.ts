@@ -1,6 +1,6 @@
 import type { Finding, InventoryRecord } from '../types.js';
-import { indexBySourceSku } from '../match.js';
 import { normalizeSku } from '../normalize.js';
+import { createDiagnoseContext, type DiagnoseContext } from '../context.js';
 
 // R3 — blank cell vs explicit "0". A blank quantity cell is the classic root
 // cause of "the import wiped my inventory": many tools read blank as 0.
@@ -8,10 +8,11 @@ import { normalizeSku } from '../normalize.js';
 // The trigger is `cellIsBlank === true`, which only CSV adapters set — a live
 // API read has no "blank cell" (a null quantity there means untracked), so
 // records from Shopify/WooCommerce API carry cellIsBlank=null and never fire.
-export function blankVsZero(records: InventoryRecord[]): Finding[] {
+export function blankVsZero(records: InventoryRecord[], context?: DiagnoseContext): Finding[] {
   const findings: Finding[] = [];
-  const index = indexBySourceSku(records);
-  const sources = [...index.keys()];
+  const ctx = context ?? createDiagnoseContext(records);
+  const index = ctx.bySourceSku;
+  const sources = ctx.sources;
 
   for (const r of records) {
     if (r.cellIsBlank !== true || r.sku === null) continue;

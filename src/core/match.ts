@@ -13,8 +13,7 @@ export function distinctSources(records: InventoryRecord[]): string[] {
   return order;
 }
 
-export function sourcePairs(records: InventoryRecord[]): Array<[string, string]> {
-  const sources = distinctSources(records);
+export function pairsFromSources(sources: string[]): Array<[string, string]> {
   const pairs: Array<[string, string]> = [];
   for (let i = 0; i < sources.length; i++) {
     for (let j = i + 1; j < sources.length; j++) {
@@ -22,6 +21,10 @@ export function sourcePairs(records: InventoryRecord[]): Array<[string, string]>
     }
   }
   return pairs;
+}
+
+export function sourcePairs(records: InventoryRecord[]): Array<[string, string]> {
+  return pairsFromSources(distinctSources(records));
 }
 
 export interface SkuBucket {

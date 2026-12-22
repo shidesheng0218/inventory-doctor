@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { explainSku, inventoryHealth, parseSourceArg, runDiff, runSnapshotCheck } from './run.js';
 import { skuHistory } from './history.js';
 import { buildFixExport } from './report/fix-export.js';
+import { describeSources } from './sources/manifest.js';
 import type { ColumnMapping } from './adapters/csv/generic.js';
 import { VERSION } from './version.js';
 
@@ -13,10 +14,9 @@ export { parseSourceArg };
 // except the SDK transport. All logging goes to console.error (stderr).
 // Every log line in this file and its imports must honor that.
 
-// A source argument is a CSV file path, "store:<name>" (resolved through the
-// config file + env-referenced credentials), or "snapshot:<name>[@<id>]".
-// Parsing lives in run.ts so the CLI and MCP share one definition.
-const SOURCE_DESC = 'CSV file path, "store:<name>" for a configured Shopify store, "woo:<name>" for a configured WooCommerce store, "bc:<name>" for a configured BigCommerce store, "ebay:<name>" for a configured eBay account, or "snapshot:<name>[@<id>]" for a saved snapshot';
+// Source arguments and their descriptions come from source-registry.json.
+// Parsing lives in src/sources/registry.ts so the CLI and MCP share it.
+const SOURCE_DESC = describeSources();
 const DEFAULT_PAGE_SIZE = 100;
 const MAX_PAGE_SIZE = 1000;
 const PAGE_DESC = 'Non-negative zero-based offset into the result page.';

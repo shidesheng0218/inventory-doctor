@@ -9,6 +9,7 @@ import { saveSnapshot, listSnapshotStubs, pruneSnapshots, planPruneSnapshots } f
 import { skuHistory } from './history.js';
 import { sendWebhook, WEBHOOK_FORMATS, type WebhookFormatSetting } from './notify.js';
 import { loadConfigIfExists } from './config.js';
+import { describeSourceArguments, sourceFlags } from './sources/manifest.js';
 import type { ColumnMapping } from './adapters/csv/generic.js';
 import { renderTerminal } from './report/terminal.js';
 import { renderJson } from './report/json.js';
@@ -80,16 +81,16 @@ program
     }
   });
 
-program
+const diff = program
   .command('diff')
-  .description('Compare inventory across two sources (CSV files and/or configured Shopify stores).')
+  .description('Compare inventory across two sources (CSV exports, configured stores, or saved snapshots).')
   .argument('[fileA]', 'first CSV file')
-  .argument('[fileB]', 'second CSV file')
-  .option('--store <name>', 'configured Shopify store (use twice for store-vs-store)', collect, [])
-  .option('--woo <name>', 'configured WooCommerce store (mix with --store/--csv)', collect, [])
-  .option('--bc <name>', 'configured BigCommerce store (mix with --store/--csv)', collect, [])
-  .option('--ebay <name>', 'configured eBay account (mix with --store/--csv)', collect, [])
-  .option('--csv <path>', 'CSV file (mix with --store)', collect, [])
+  .argument('[fileB]', 'second CSV file');
+for (const source of sourceFlags()) {
+  if (source.multiple) diff.option(`${source.flag} <${source.argument}>`, source.summary, collect, []);
+  else diff.option(`${source.flag} <${source.argument}>`, source.summary);
+}
+diff
   .option('--config <path>', 'path to inventory-doctor.json')
   .option('--format <format>', 'output format: terminal | json | markdown | html', 'terminal')
   .option('--map <field=header>', 'column mapping for unrecognized CSV files', collect, [])
@@ -107,20 +108,27 @@ program
   .action(async (fileA: string | undefined, fileB: string | undefined, opts) => {
     try {
       const inputs: SourceInput[] = [];
-      for (const path of [fileA, fileB, ...(opts.csv as string[])]) {
+      for (const path of [fileA, fileB]) {
         if (path) inputs.push(parseSourceArg(path));
       }
-      for (const name of opts.store as string[]) {
-        inputs.push({ kind: 'store', name });
-      }
-      for (const name of opts.woo as string[]) {
-        inputs.push({ kind: 'woo', name });
-      }
-      for (const name of opts.bc as string[]) {
-        inputs.push({ kind: 'bigcommerce', name });
-      }
-      for (const name of opts.ebay as string[]) {
-        inputs.push({ kind: 'ebay', name });
+      for (const source of sourceFlags()) {
+        const raw = (opts as Record<string, unknown>)[source.optionKey];
+        const values = source.multiple
+          ? Array.isArray(raw)
+            ? raw
+            : raw === undefined
+              ? []
+              : [raw]
+          : raw === undefined
+            ? []
+            : [raw];
+        for (const value of values) {
+          if (typeof value !== 'string') throw new Error(`${source.flag} requires a string value`);
+          // Preserve the old `if (path)` behavior: an explicitly empty CSV
+          // flag is ignored instead of becoming a source with an empty path.
+          if (source.prefix === null && value === '') continue;
+          inputs.push(source.prefix === null ? parseSourceArg(value) : parseSourceArg(`${source.prefix}${value}`));
+        }
       }
       if (opts.baseline !== undefined) {
         inputs.push({ kind: 'snapshot', ref: opts.baseline as string });
@@ -191,8 +199,8 @@ const snapshot = program.command('snapshot').description('Save and inspect local
 
 snapshot
   .command('save')
-  .description('Save a snapshot of a source (CSV path, store:<name>, woo:<name>, bc:<name> or ebay:<name>) for later --baseline / check use.')
-  .argument('<source>', 'CSV file path or store:<name>')
+  .description(`Save a snapshot of a source (${describeSourceArguments()}) for later --baseline / check use.`)
+  .argument('<source>', 'CSV file path or configured source reference')
   .option('--name <name>', 'snapshot group name (default: file basename or store name)')
   .option('--config <path>', 'path to inventory-doctor.json')
   .option('--map <field=header>', 'column mapping for unrecognized CSV files', collect, [])

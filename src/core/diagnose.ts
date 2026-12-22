@@ -1,7 +1,7 @@
 import type { DiagnoseOptions, DiagnoseReport, Finding, InventoryRecord, Severity } from './types.js';
 import { DEFAULT_DIAGNOSE_OPTIONS, validateDiagnoseOptions } from './types.js';
-import { distinctSources } from './match.js';
 import { normalizeSku } from './normalize.js';
+import { createDiagnoseContext, type DiagnoseContext } from './context.js';
 import { skuMismatch } from './rules/sku-mismatch.js';
 import { oversellRisk } from './rules/oversell-risk.js';
 import { oversold } from './rules/oversold.js';
@@ -30,20 +30,20 @@ export const RULES = [
 
 export type RuleId = (typeof RULES)[number];
 
-type RuleFn = (records: InventoryRecord[], options: DiagnoseOptions) => Finding[];
+type RuleFn = (context: DiagnoseContext) => Finding[];
 
 const RULE_FNS: Record<RuleId, RuleFn> = {
-  'sku-mismatch': (r) => skuMismatch(r),
-  'oversell-risk': (r, o) => oversellRisk(r, o),
-  oversold: (r, o) => oversold(r, o),
-  'blank-vs-zero': (r) => blankVsZero(r),
-  'barcode-crosscheck': (r) => barcodeCrosscheck(r),
-  'quantity-drift': (r, o) => quantityDrift(r, o),
-  untracked: (r) => untracked(r),
-  'nightly-zero': (r) => nightlyZero(r),
-  'bundle-availability': (r, o) => bundleAvailability(r, o),
-  'quantity-basis-mismatch': (r) => quantityBasisMismatch(r),
-  'location-orphan': (r) => locationOrphan(r),
+  'sku-mismatch': (c) => skuMismatch(c.records, c),
+  'oversell-risk': (c) => oversellRisk(c.records, c.options, c),
+  oversold: (c) => oversold(c.records, c.options),
+  'blank-vs-zero': (c) => blankVsZero(c.records, c),
+  'barcode-crosscheck': (c) => barcodeCrosscheck(c.records),
+  'quantity-drift': (c) => quantityDrift(c.records, c.options, c),
+  untracked: (c) => untracked(c.records, c),
+  'nightly-zero': (c) => nightlyZero(c.records),
+  'bundle-availability': (c) => bundleAvailability(c.records, c.options),
+  'quantity-basis-mismatch': (c) => quantityBasisMismatch(c.records, c),
+  'location-orphan': (c) => locationOrphan(c.records, c),
 };
 
 const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
@@ -62,12 +62,22 @@ export function diagnose(
   records: InventoryRecord[],
   options: DiagnoseOptions = DEFAULT_DIAGNOSE_OPTIONS,
 ): DiagnoseReport {
+  return diagnoseWithContext(createDiagnoseContext(records, options));
+}
+
+// Runs the full rule set against a prebuilt context. diagnose() builds the
+// context from all records; targeted callers (explain_sku) build one over a
+// candidate subset while retaining the complete source list.
+export function diagnoseWithContext(context: DiagnoseContext): DiagnoseReport {
+  const { records, options } = context;
   validateDiagnoseOptions(options);
   const disabled = new Set(options.disabledRules ?? []);
+  const healthSummary = computeHealthSummary(records, options, context);
+  context.healthSummary = healthSummary;
   const findings: Finding[] = [];
   for (const rule of RULES) {
     if (disabled.has(rule)) continue;
-    findings.push(...RULE_FNS[rule](records, options));
+    findings.push(...RULE_FNS[rule](context));
   }
 
   const ignore = (options.ignoreSkus ?? []).map(globToRegExp);
@@ -87,17 +97,10 @@ export function diagnose(
 
   kept.sort((x, y) => SEVERITY_ORDER[x.severity] - SEVERITY_ORDER[y.severity]);
 
-  const sources = distinctSources(records);
-  const recordCounts: Record<string, number> = {};
-  for (const source of sources) {
-    recordCounts[source] = records.filter((r) => r.source === source).length;
-  }
-  const healthSummary = computeHealthSummary(records, options);
-
   return {
     generatedAt: new Date().toISOString(),
-    sources,
-    recordCounts,
+    sources: context.sources,
+    recordCounts: context.recordCounts,
     healthScore: healthScore(healthSummary),
     healthSummary,
     findings: kept,

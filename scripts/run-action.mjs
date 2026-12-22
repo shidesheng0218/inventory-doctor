@@ -1,5 +1,10 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+const manifest = JSON.parse(readFileSync(new URL('../source-registry.json', import.meta.url), 'utf8'));
+const passthroughPrefixes = manifest.sources
+  .filter((source) => source.prefix && source.kind !== 'snapshot')
+  .map((source) => source.prefix);
 
 try {
   const env = process.env;
@@ -9,7 +14,7 @@ try {
   if (!/^(?:[a-z][a-z0-9._-]*|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/.test(env.INPUT_VERSION ?? '')) throw new Error('version must be a published npm version or dist-tag');
   function source(value) {
     if (!value || value.includes('\0') || value.startsWith('-')) throw new Error('Invalid source');
-    if (['store:', 'woo:', 'bc:', 'ebay:'].some((prefix) => value.startsWith(prefix))) return value;
+    if (passthroughPrefixes.some((prefix) => value.startsWith(prefix))) return value;
     if (value.startsWith('snapshot:')) {
       const ref = value.slice(9).trim();
       // Snapshot refs are either names (possibly @id), or literal .jsonl paths.

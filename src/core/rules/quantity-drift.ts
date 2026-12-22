@@ -1,12 +1,11 @@
 import type { Finding, HealthSummary, InventoryRecord } from '../types.js';
 import {
   aggregateQuantity,
-  indexBySourceSku,
   hasLocationDimension,
   perLocationQuantities,
-  sourcePairs,
 } from '../match.js';
 import { DEFAULT_DIAGNOSE_OPTIONS, type DiagnoseOptions } from '../types.js';
+import { createDiagnoseContext, type DiagnoseContext } from '../context.js';
 
 // R5 — overall sync health: how many SKUs agree exactly, how many drift a
 // little, how many are severely inconsistent, how many exist on one side only.
@@ -16,8 +15,9 @@ import { DEFAULT_DIAGNOSE_OPTIONS, type DiagnoseOptions } from '../types.js';
 export function quantityDrift(
   records: InventoryRecord[],
   options: DiagnoseOptions = DEFAULT_DIAGNOSE_OPTIONS,
+  context?: DiagnoseContext,
 ): Finding[] {
-  const summary = computeHealthSummary(records, options);
+  const summary = context?.healthSummary ?? computeHealthSummary(records, options, context);
   if (summary.totalCompared === 0) return [];
 
   const score = healthScore(summary);
@@ -39,11 +39,13 @@ export function quantityDrift(
 export function computeHealthSummary(
   records: InventoryRecord[],
   options: DiagnoseOptions = DEFAULT_DIAGNOSE_OPTIONS,
+  context?: DiagnoseContext,
 ): HealthSummary {
   const summary: HealthSummary = { matched: 0, minorDrift: 0, severeDrift: 0, unmatched: 0, totalCompared: 0 };
+  const ctx = context ?? createDiagnoseContext(records, options);
 
-  const index = indexBySourceSku(records);
-  for (const [a, b] of sourcePairs(records)) {
+  const index = ctx.bySourceSku;
+  for (const [a, b] of ctx.sourcePairs) {
     const mapA = index.get(a)!;
     const mapB = index.get(b)!;
     const seen = new Set<string>();

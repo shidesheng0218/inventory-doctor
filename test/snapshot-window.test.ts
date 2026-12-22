@@ -34,6 +34,7 @@ function rec(quantity: number): InventoryRecord {
     location: null,
     quantity,
     quantityRaw: String(quantity),
+    cellIsBlank: null,
     tracked: true,
     meta: {},
   };

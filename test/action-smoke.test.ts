@@ -69,8 +69,9 @@ describe('action run-step contract', () => {
   it('absolutizes snapshot file refs while preserving the snapshot prefix', () => {
     const result = runAction({}, 0, 'snapshot:file');
     expect(result.args).toContain(`snapshot:${result.a}`);
-    for (const ref of ['store:main', 'woo:shop', 'snapshot:main@id']) {
-      expect(runAction({}, 0, ref).args).toContain(ref);
+    for (const ref of ['store:main', 'woo:shop', 'bc:shop', 'ebay:main', 'snapshot:main@id']) {
+      const args = runAction({}, 0, ref).args;
+      expect(args[args.indexOf('diff') + 1]).toBe(ref);
     }
   });
 
