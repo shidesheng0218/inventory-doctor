@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "kind": "csv",
+      "prefix": null,
+      "flag": "--csv",
+      "optionKey": "csv",
+      "argument": "path",
+      "summary": "CSV file (mix with --store)",
+      "mcpDescription": "CSV file path",
+      "multiple": true,
+      "emptyError": null
+    },
+    {
+      "kind": "store",
+      "prefix": "store:",
+      "flag": "--store",
+      "optionKey": "store",
+      "argument": "name",
+      "summary": "configured Shopify store (use twice for store-vs-store)",
+      "mcpDescription": "\"store:<name>\" for a configured Shopify store",
+      "multiple": true,
+      "emptyError": "source \"store:\" is missing the store name, expected \"store:<name>\""
+    },
+    {
+      "kind": "woo",
+      "prefix": "woo:",
+      "flag": "--woo",
+      "optionKey": "woo",
+      "argument": "name",
+      "summary": "configured WooCommerce store (mix with --store/--csv)",
+      "mcpDescription": "\"woo:<name>\" for a configured WooCommerce store",
+      "multiple": true,
+      "emptyError": "source \"woo:\" is missing the store name, expected \"woo:<name>\""
+    },
+    {
+      "kind": "bigcommerce",
+      "prefix": "bc:",
+      "flag": "--bc",
+      "optionKey": "bc",
+      "argument": "name",
+      "summary": "configured BigCommerce store (mix with --store/--csv)",
+      "mcpDescription": "\"bc:<name>\" for a configured BigCommerce store",
+      "multiple": true,
+      "emptyError": "source \"bc:\" is missing the store name, expected \"bc:<name>\""
+    },
+    {
+      "kind": "ebay",
+      "prefix": "ebay:",
+      "flag": "--ebay",
+      "optionKey": "ebay",
+      "argument": "name",
+      "summary": "configured eBay account (mix with --store/--csv)",
+      "mcpDescription": "\"ebay:<name>\" for a configured eBay account",
+      "multiple": true,
+      "emptyError": "source \"ebay:\" is missing the account name, expected \"ebay:<name>\""
+    },
+    {
+      "kind": "snapshot",
+      "prefix": "snapshot:",
+      "flag": null,
+      "optionKey": null,
+      "argument": "ref",
+      "summary": "a saved snapshot",
+      "mcpDescription": "\"snapshot:<name>[@<id>]\" for a saved snapshot",
+      "multiple": false,
+      "emptyError": "source \"snapshot:\" is missing the reference, expected \"snapshot:<name>[@<id>]\""
+    }
+  ]
+}

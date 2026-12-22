@@ -60,6 +60,7 @@
   "files": [
     "dist",
     "fixtures",
+    "source-registry.json",
     "CHANGELOG.md"
   ],
   "scripts": {
