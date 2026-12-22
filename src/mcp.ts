@@ -14,9 +14,8 @@ export { parseSourceArg };
 // except the SDK transport. All logging goes to console.error (stderr).
 // Every log line in this file and its imports must honor that.
 
-// A source argument is a CSV file path, "store:<name>" (resolved through the
-// config file + env-referenced credentials), or "snapshot:<name>[@<id>]".
-// Parsing lives in run.ts so the CLI and MCP share one definition.
+// Source arguments and their descriptions come from source-registry.json.
+// Parsing lives in src/sources/registry.ts so the CLI and MCP share it.
 const SOURCE_DESC = describeSources();
 const DEFAULT_PAGE_SIZE = 100;
 const MAX_PAGE_SIZE = 1000;
